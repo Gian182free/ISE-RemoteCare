@@ -26,8 +26,12 @@ public final class GridWorld {
     public GridWorld(final int mapSize, final List<AmbulanceConfig> initialFleet) {
         this.mapSize = mapSize;
         for (final AmbulanceConfig cfg : initialFleet) {
-            fleet.put(cfg.id(), new AmbulanceInfo(cfg.id(), new Position(cfg.startX(), cfg.startY())));
+            fleet.put(cfg.id(), new AmbulanceInfo(cfg.id(), cfg.startPosition()));
         }
+    }
+
+    public int getMapSize() {
+        return mapSize;
     }
 
     public synchronized void tick(final long currentTick) {
@@ -52,5 +56,5 @@ public final class GridWorld {
         return List.copyOf(fleet.values());
     }
 
-    public record AmbulanceConfig(String id, int startX, int startY) {}
+    public record AmbulanceConfig(String id, Position startPosition) {}
 }

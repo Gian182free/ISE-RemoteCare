@@ -25,8 +25,8 @@ class GridWorldTest {
     @BeforeEach
     void setUp() {
         final List<GridWorld.AmbulanceConfig> initialFleet = List.of(
-            new GridWorld.AmbulanceConfig("amb-1", 0, 0),
-            new GridWorld.AmbulanceConfig("amb-2", 10, 10)
+            new GridWorld.AmbulanceConfig("amb-1", new Position(0, 0)),
+            new GridWorld.AmbulanceConfig("amb-2", new Position(10, 10))
         );
         // Map size 50, initialized with two ambulances
         gridWorld = new GridWorld(50, initialFleet);

@@ -10,8 +10,14 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * Unit tests for the Clock class, ensuring correct tick counting and listener notification behavior.
+ */
 class ClockTest {
 
+    /**
+     * Tests that the Clock correctly increments its tick count and notifies registered listeners.
+     */
     @Test
     void pulseNotifiesListenersInRegistrationOrder() {
         final Clock clock = new Clock();
@@ -27,6 +33,9 @@ class ClockTest {
         assertThat(log).containsExactly("first@1", "second@1", "first@2", "second@2");
     }
 
+    /**
+     * Tests that unregistering a listener stops it from receiving further tick notifications.
+     */
     @Test
     void unregisterStopsListenerNotifications() {
         final Clock clock = new Clock();

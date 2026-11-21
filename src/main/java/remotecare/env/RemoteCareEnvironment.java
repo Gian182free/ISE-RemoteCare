@@ -1,7 +1,10 @@
 package remotecare.env;
 
 import jason.environment.Environment;
-
+import jason.runtime.RuntimeServices;
+import remotecare.model.config.LoadConfig;
+import remotecare.model.field.GridWorld;
+import remotecare.view.RemoteCareGui;
 import alice.tuprolog.Prolog;
 import alice.tuprolog.SolveInfo;
 
@@ -33,6 +36,7 @@ public class RemoteCareEnvironment extends Environment {
     private long periodMs = DEFAULT_PERIOD_MS;
     private boolean guiRequested = false;
 
+    private GridWorld gridWorld;
     private boolean stopped = false;
     
 
@@ -53,6 +57,15 @@ public class RemoteCareEnvironment extends Environment {
         instance = this;
 
         initializePrologEngine();
+
+        final LoadConfig config = LoadConfig.load();
+        this.gridWorld = new GridWorld(config.getMapSize(), config.getInitialFleet());
+        spawnAgentsFromConfig(config);
+
+        if (guiRequested) {
+            RemoteCareGui window = new RemoteCareGui(config);
+            window.open();
+        }
 
         final String summary = "RemoteCareEnvironment operational: mode=" + mode + " seed=" + seed + " period=" + periodMs + "ms gui=" + guiRequested;
         LOGGER.info(summary);
@@ -93,6 +106,12 @@ public class RemoteCareEnvironment extends Environment {
         return mode;
     }
 
+    /**
+     * Returns the period in milliseconds for the environment's main loop.
+     * This value can be used to control the simulation speed or tick rate.
+     *
+     * @return The period in milliseconds.
+     */
     private void initializePrologEngine() {
         try {
             LOGGER.info("Initializing tuProlog engine for clinical reasoning...");
@@ -120,6 +139,55 @@ public class RemoteCareEnvironment extends Environment {
         }
     }
 
+    /**
+     * Spawns agents dynamically based on the provided configuration.
+     * This method iterates through the initial fleet, hospitals, nurses, doctors, and patients,
+     * creating corresponding agents in the environment.
+     *
+     * @param config The configuration object containing agent definitions.
+     */
+    private void spawnAgentsFromConfig(LoadConfig config) {
+        final RuntimeServices rs = getEnvironmentInfraTier().getRuntimeServices();
+        try {
+            for (var amb : config.getInitialFleet()) {
+                rs.createAgent(amb.id(), amb.id(), "ambulance.asl", null, null, null, null);
+                LOGGER.info("Spawned ambulance agent: " + amb.id());
+            }
+
+            for (var hosp : config.getHospitals()) {
+                rs.createAgent(hosp.id(), hosp.id(), "hospital.asl", null, null, null, null);
+                LOGGER.info("Spawned hospital agent: " + hosp.id());
+            }
+
+            for (var nurse : config.getNurses()) {
+                rs.createAgent(nurse.id(), nurse.id(), "nurse.asl", null, null, null, null);
+                LOGGER.info("Spawned nurse agent: " + nurse.id());
+            }
+
+            for (var doc : config.getDoctors()) {
+                rs.createAgent(doc.id(), doc.id(), "doctor.asl", null, null, null, null);
+                LOGGER.info("Spawned doctor agent: " + doc.id());
+            }
+
+            for (var pat : config.getPatients()) {
+                rs.createAgent(pat.id(), pat.id(), "patient.asl", null, null, null, null);
+                LOGGER.info("Spawned patient agent: " + pat.id());
+            }
+
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "Failed to spawn agents dynamically from configuration", e);
+        }
+    }
+
+    /**
+     * Queries the tuProlog engine for a care plan based on the given patient, pathology, and code.
+     * Returns the care plan as a string if successful, or an error message if the query fails.
+     *
+     * @param patient  The identifier of the patient.
+     * @param pathology The medical condition or pathology of the patient.
+     * @param code      The specific code related to the care plan.
+     * @return A string representation of the care plan or an error message.
+     */
     public String queryCarePlan(String patient, String pathology, String code) {
         if (engine == null) {
             return "no_engine";

@@ -1,0 +1,26 @@
+{
+  "mapSize": 50,
+  "fleet": [
+    { "id": "ambulance_101", "position": { "x": 5, "y": 5 } },
+    { "id": "ambulance_102", "position": { "x": 45, "y": 45 } }
+  ],
+  "hospitals": [
+    { "id": "hospital_301", "position": { "x": 15, "y": 15 } },
+    { "id": "hospital_302", "position": { "x": 35, "y": 35 } }
+  ],
+  "nurses": [
+    { "id": "nurse_hub_401", "hospitalId": "hospital_301" },
+    { "id": "nurse_hub_402", "hospitalId": "hospital_302" }
+  ],
+  "doctors": [
+    { "id": "doctor_501", "hospitalId": "hospital_301" },
+    { "id": "doctor_502", "hospitalId": "hospital_301" },
+    { "id": "doctor_503", "hospitalId": "hospital_302" }
+  ],
+  "patients": [
+    { "id": "patient_201", "position": { "x": 10, "y": 20 }, "riskLevel": "GREEN" },
+    { "id": "patient_202", "position": { "x": 25, "y": 10 }, "riskLevel": "GREEN" },
+    { "id": "patient_203", "position": { "x": 30, "y": 40 }, "riskLevel": "GREEN" },
+    { "id": "patient_204", "position": { "x": 40, "y": 20 }, "riskLevel": "YELLOW" }
+  ]
+}

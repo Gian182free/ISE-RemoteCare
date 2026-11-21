@@ -12,28 +12,5 @@ MAS remotecare_system {
         // Regional Operations & Emergency Command Center
         control_center control_center.asl;
 
-        // Mobile Emergency Fleet (Regional Response Units)
-        ambulance_101  ambulance.asl;
-        ambulance_102  ambulance.asl;
-
-        // Monitored Telehealth Patients (Chronic & Acute Cases)
-        patient_201 patient.asl;
-        patient_202 patient.asl;
-        patient_203 patient.asl;
-        patient_204 patient.asl;
-
-        // Healthcare Hubs (Regional Care Facilities)
-        hospital_301   hospital.asl;
-        hospital_302   hospital.asl;
-
-        // Tele-Triage Units per Healthcare Hub
-        nurse_hub_401  nurse.asl;
-        nurse_hub_402  nurse.asl;
-
-        // Clinical Specialists and On-Call Practitioners
-        doctor_501   doctor.asl;
-        doctor_502   doctor.asl;
-        doctor_503   doctor.asl;
-
     aslSourcePath: "src/main/asl";
 }
