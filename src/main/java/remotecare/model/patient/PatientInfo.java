@@ -4,26 +4,30 @@ import remotecare.model.general.Position;
 
 /**
  * Represents the dynamic state and clinical information of a monitored patient
- * within the RemoteCare system, including vital signs, calculated risk level, and spatial position.
+ * within the RemoteCare system, including vital signs, calculated risk level,
+ * and spatial position.
  */
 public final class PatientInfo {
 
     private final String name;
     private final String pathology;
-    
+
     private int heartRate;
     private int bloodPressure;
     private int spO2;
     private int glucose;
-    
+
     private RiskLevel currentRisk;
     private Position position;
-    
+    private final Position homePosition;
+    private String boardedByAmbulance;
+
     private boolean active;
     private boolean discharged;
     private String assignedDoctor;
 
-    public PatientInfo(final String name, final String pathology, int hr, int bp, int spO2, int glucose, int x, int y) {
+    public PatientInfo(final String name, final String pathology, int hr, int bp, int spO2, int glucose,
+            Position position) {
         this.name = name;
         this.pathology = pathology;
         this.heartRate = hr;
@@ -31,7 +35,9 @@ public final class PatientInfo {
         this.spO2 = spO2;
         this.glucose = glucose;
         this.currentRisk = RiskLevel.GREEN;
-        this.position = new Position(x, y);
+        this.position = position;
+        this.homePosition = position;
+        this.boardedByAmbulance = null;
     }
 
     public String name() {
@@ -58,14 +64,25 @@ public final class PatientInfo {
         return position;
     }
 
-    public synchronized void updatePosition(int x, int y) {
-        this.position = new Position(x, y);
+    public synchronized void updatePosition(Position position) {
+        this.position = position;
     }
 
-    public synchronized int heartRate() { return heartRate; }
-    public synchronized int bloodPressure() { return bloodPressure; }
-    public synchronized int spO2() { return spO2; }
-    public synchronized int glucose() { return glucose; }
+    public synchronized int heartRate() {
+        return heartRate;
+    }
+
+    public synchronized int bloodPressure() {
+        return bloodPressure;
+    }
+
+    public synchronized int spO2() {
+        return spO2;
+    }
+
+    public synchronized int glucose() {
+        return glucose;
+    }
 
     public synchronized void activate() {
         this.active = true;
@@ -90,5 +107,25 @@ public final class PatientInfo {
     public synchronized void discharge() {
         this.discharged = true;
         this.assignedDoctor = null;
+    }
+
+    public Position homePosition() {
+        return homePosition;
+    }
+
+    public synchronized void boardAmbulance(final String ambulanceId) {
+        this.boardedByAmbulance = ambulanceId;
+    }
+
+    public synchronized void disembark() {
+        this.boardedByAmbulance = null;
+    }
+
+    public synchronized String boardedByAmbulance() {
+        return boardedByAmbulance;
+    }
+
+    public synchronized boolean isBoarded() {
+        return boardedByAmbulance != null;
     }
 }
