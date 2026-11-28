@@ -1,36 +1,41 @@
 package model;
 
-import org.junit.jupiter.api.Test;
-import remotecare.model.config.LoadConfig;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Unit tests for the LoadConfig class, ensuring correct loading of configuration from JSON files.
- */
+import org.junit.jupiter.api.Test;
+
+import remotecare.model.config.LoadConfig;
+
+// Unit tests for the LoadConfig class, ensuring proper loading of configuration from JSON and fallback to default values.
 class LoadConfigTest {
 
-    // Test to ensure that the LoadConfig class correctly loads the configuration from the JSON file.
     @Test
     void testLoadConfigurationSuccessfully() {
-        LoadConfig config = LoadConfig.load();
-        
+        final LoadConfig config = LoadConfig.load();
+
         assertNotNull(config, "Config should not be null");
         assertEquals(50, config.getMapSize(), "Map size should match JSON configuration");
-        
-        assertFalse(config.getInitialFleet().isEmpty(), "Ambulance fleet should be loaded");
-        assertFalse(config.getHospitals().isEmpty(), "Hospitals should be loaded");
-        assertFalse(config.getNurses().isEmpty(), "Nurses should be loaded");
-        assertFalse(config.getDoctors().isEmpty(), "Doctors should be loaded");
-        assertFalse(config.getPatients().isEmpty(), "Patients should be loaded");
+
+        assertFalse(config.getAmbulances().getAllAmbulances().isEmpty(), "Ambulance fleet should be loaded");
+        assertFalse(config.getHospitals().all().isEmpty(), "Hospitals should be loaded");
+        assertFalse(config.getNurses().all().isEmpty(), "Nurses should be loaded");
+        assertFalse(config.getDoctors().all().isEmpty(), "Doctors should be loaded");
+        assertFalse(config.getPatients().all().isEmpty(), "Patients should be loaded");
     }
 
-    // Test to ensure that the LoadConfig class correctly handles an empty configuration file.
     @Test
     void testFallbackDefaultConfig() {
-        LoadConfig defaultConfig = LoadConfig.loadDefault();
-        
+        final LoadConfig defaultConfig = LoadConfig.loadDefault();
+
         assertNotNull(defaultConfig, "Default config should not be null");
         assertEquals(50, defaultConfig.getMapSize());
-        assertTrue(defaultConfig.getInitialFleet().isEmpty(), "Default fleet should be empty");
+        assertTrue(defaultConfig.getAmbulances().getAllAmbulances().isEmpty(), "Default fleet should be empty");
+        assertTrue(defaultConfig.getHospitals().all().isEmpty(), "Default hospitals should be empty");
+        assertTrue(defaultConfig.getNurses().all().isEmpty(), "Default nurses should be empty");
+        assertTrue(defaultConfig.getDoctors().all().isEmpty(), "Default doctors should be empty");
+        assertTrue(defaultConfig.getPatients().all().isEmpty(), "Default patients should be empty");
     }
 }

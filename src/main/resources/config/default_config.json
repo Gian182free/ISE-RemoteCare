@@ -18,9 +18,41 @@
     { "id": "doctor_503", "hospitalId": "hospital_302" }
   ],
   "patients": [
-    { "id": "patient_201", "position": { "x": 10, "y": 20 }, "riskLevel": "GREEN" },
-    { "id": "patient_202", "position": { "x": 25, "y": 10 }, "riskLevel": "GREEN" },
-    { "id": "patient_203", "position": { "x": 30, "y": 40 }, "riskLevel": "GREEN" },
-    { "id": "patient_204", "position": { "x": 40, "y": 20 }, "riskLevel": "YELLOW" }
+    {
+      "id": "patient_201",
+      "pathology": "routine_check",
+      "hr": 72,
+      "bp": 118,
+      "spO2": 99,
+      "glucose": 92,
+      "position": { "x": 10, "y": 20 }
+    },
+    {
+      "id": "patient_202",
+      "pathology": "cardiac_arrest",
+      "hr": 155,
+      "bp": 75,
+      "spO2": 84,
+      "glucose": 110,
+      "position": { "x": 25, "y": 10 }
+    },
+    {
+      "id": "patient_203",
+      "pathology": "routine_check",
+      "hr": 70,
+      "bp": 120,
+      "spO2": 98,
+      "glucose": 90,
+      "position": { "x": 30, "y": 40 }
+    },
+    {
+      "id": "patient_204",
+      "pathology": "hypertension",
+      "hr": 96,
+      "bp": 168,
+      "spO2": 96,
+      "glucose": 102,
+      "position": { "x": 40, "y": 20 }
+    }
   ]
 }

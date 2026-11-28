@@ -1,21 +1,29 @@
 package remotecare.env;
 
-import jason.environment.Environment;
-import jason.runtime.RuntimeServices;
-import remotecare.model.config.LoadConfig;
-import remotecare.model.field.GridWorld;
-import remotecare.view.RemoteCareGui;
 import alice.tuprolog.Prolog;
 import alice.tuprolog.SolveInfo;
-
-import java.util.Collection;
-import java.util.List;
-import java.util.logging.Logger;
-import java.util.logging.Level;
-import java.io.File;
-
+import alice.tuprolog.Struct;
+import alice.tuprolog.Theory;
+import jason.NoValueException;
 import jason.asSyntax.Literal;
+import jason.asSyntax.NumberTerm;
 import jason.asSyntax.Structure;
+import jason.asSyntax.Term;
+import jason.environment.Environment;
+import jason.runtime.RuntimeServices;
+import remotecare.model.clock.Clock;
+import remotecare.model.config.LoadConfig;
+import remotecare.model.field.GridWorld;
+import remotecare.model.general.Position;
+import remotecare.model.patient.RiskLevel;
+import remotecare.view.RemoteCareGui;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.util.Collection;
+import java.util.Locale;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 // Main environment handling the RemoteCare simulation space, agent interaction loops,
 // and the embedded tuProlog engine for automated clinical planning.
@@ -24,21 +32,25 @@ public class RemoteCareEnvironment extends Environment {
     private static final Logger LOGGER = Logger.getLogger(RemoteCareEnvironment.class.getName());
     private static volatile RemoteCareEnvironment instance;
 
-    private Prolog engine;
-
-    // Clean default configuration constants
     private static final long DEFAULT_SEED = 2026L;
     private static final String DEFAULT_MODE = "telehealth";
     private static final long DEFAULT_PERIOD_MS = 500L;
+    private static final String ASL_BASE_PATH = "src/main/asl/";
+
+    private Prolog engine;
+    private RemoteCareGui gui;
 
     private long seed = DEFAULT_SEED;
     private String mode = DEFAULT_MODE;
     private long periodMs = DEFAULT_PERIOD_MS;
     private boolean guiRequested = false;
 
+    private Clock clock;
     private GridWorld gridWorld;
-    private boolean stopped = false;
-    
+    private AgentPerceptionMapper perceptionMapper;
+    private LoadConfig pendingConfig;
+    private boolean agentsSpawned = false;
+    private volatile boolean stopped = false;
 
     @Override
     public void init(final String[] args) {
@@ -59,37 +71,129 @@ public class RemoteCareEnvironment extends Environment {
         initializePrologEngine();
 
         final LoadConfig config = LoadConfig.load();
-        this.gridWorld = new GridWorld(config.getMapSize(), config.getInitialFleet());
-        spawnAgentsFromConfig(config);
 
-        if (guiRequested) {
-            RemoteCareGui window = new RemoteCareGui(config);
-            window.open();
+        for (final var pat : config.getPatients().all()) {
+            final RiskLevel evaluatedRisk = evaluateRiskWithProlog(
+                    engine,
+                    pat.pathology(),
+                    pat.heartRate(),
+                    pat.bloodPressure(),
+                    pat.spO2(),
+                    pat.glucose());
+            pat.updateVitals(
+                    pat.heartRate(),
+                    pat.bloodPressure(),
+                    pat.spO2(),
+                    pat.glucose(),
+                    evaluatedRisk);
         }
 
-        final String summary = "RemoteCareEnvironment operational: mode=" + mode + " seed=" + seed + " period=" + periodMs + "ms gui=" + guiRequested;
+        this.pendingConfig = config;
+        this.gridWorld = new GridWorld(config);
+        this.perceptionMapper = new AgentPerceptionMapper(config, gridWorld);
+
+        if (guiRequested) {
+            this.gui = new RemoteCareGui(config, this.gridWorld);
+            this.gui.open();
+        }
+
+        this.clock = new Clock();
+        this.clock.register(tick -> {
+            if (stopped) {
+                return;
+            }
+            if (!agentsSpawned && pendingConfig != null) {
+                agentsSpawned = true;
+                spawnAgentsFromConfig(pendingConfig);
+            }
+            gridWorld.tick(tick);
+            if (gui != null) {
+                gui.refresh();
+            }
+            informAgsEnvironmentChanged();
+        });
+        this.clock.start(periodMs);
+
+        final String summary = "RemoteCareEnvironment operational: mode=" + mode
+                + " seed=" + seed
+                + " period=" + periodMs + "ms"
+                + " gui=" + guiRequested;
         LOGGER.info(summary);
     }
 
     @Override
     public Collection<Literal> getPercepts(final String agName) {
-        return List.of();
+        if (perceptionMapper == null) {
+            return java.util.List.of();
+        }
+        return perceptionMapper.perceptsFor(agName);
     }
 
     @Override
     public boolean executeAction(final String agName, final Structure action) {
         LOGGER.info(() -> "Execution request from [" + agName + "]: " + action);
-        
-        boolean success = true; 
+
+        boolean success = true;
+        try {
+            if ("move_to".equals(action.getFunctor()) && action.getArity() == 2) {
+                success = handleMoveTo(agName, action);
+            } else if ("board_patient".equals(action.getFunctor()) && action.getArity() == 1) {
+                final String patientId = cleanTerm(action.getTerm(0));
+                gridWorld.boardPatient(patientId, agName);
+            } else if ("dropoff_patient".equals(action.getFunctor()) && action.getArity() == 3) {
+                final String patientId = cleanTerm(action.getTerm(0));
+                final int hx = parseIntTerm(action.getTerm(1));
+                final int hy = parseIntTerm(action.getTerm(2));
+                gridWorld.dropOffPatient(patientId, new Position(hx, hy));
+            }
+        } catch (final NoValueException e) {
+            LOGGER.log(Level.WARNING, "Invalid numeric argument in action " + action + " from " + agName, e);
+            success = false;
+        }
+
         if (success) {
             informAgsEnvironmentChanged();
+            if (gui != null) {
+                gui.refresh();
+            }
         }
         return success;
+    }
+
+    private static String cleanTerm(final Term term) {
+        return term.toString().replace("\"", "").trim();
+    }
+
+    private boolean handleMoveTo(final String agName, final Structure action) throws NoValueException {
+        final var ambOpt = gridWorld.getAmbulance(agName);
+        if (ambOpt.isEmpty()) {
+            return false;
+        }
+
+        final int rawX = parseIntTerm(action.getTerm(0));
+        final int rawY = parseIntTerm(action.getTerm(1));
+        final int maxCoord = Math.max(0, gridWorld.getMapSize() - 1);
+
+        final int clampedX = Math.max(0, Math.min(maxCoord, rawX));
+        final int clampedY = Math.max(0, Math.min(maxCoord, rawY));
+
+        ambOpt.get().setDestination(new Position(clampedX, clampedY));
+        return true;
+    }
+
+    private static int parseIntTerm(final Term term) throws NoValueException {
+        if (term instanceof NumberTerm nt) {
+            return (int) Math.round(nt.solve());
+        }
+        return Integer.parseInt(term.toString().replace("\"", "").trim());
     }
 
     @Override
     public void stop() {
         stopped = true;
+        if (clock != null) {
+            clock.stop();
+        }
         instance = null;
         super.stop();
     }
@@ -106,99 +210,130 @@ public class RemoteCareEnvironment extends Environment {
         return mode;
     }
 
-    /**
-     * Returns the period in milliseconds for the environment's main loop.
-     * This value can be used to control the simulation speed or tick rate.
-     *
-     * @return The period in milliseconds.
-     */
     private void initializePrologEngine() {
         try {
             LOGGER.info("Initializing tuProlog engine for clinical reasoning...");
-            engine = new alice.tuprolog.Prolog();
-            
-            File stripsFile = new java.io.File("src/main/prolog/strips.pl");
-            File domainFile = new java.io.File("src/main/prolog/remotecare_domain.pl");
-            
+            engine = new Prolog();
+
+            final File stripsFile = new File("src/main/prolog/strips.pl");
+            final File domainFile = new File("src/main/prolog/remotecare_domain.pl");
+
             if (stripsFile.exists()) {
-                engine.addTheory(new alice.tuprolog.Theory(new java.io.FileInputStream(stripsFile)));
+                engine.addTheory(new Theory(new FileInputStream(stripsFile)));
                 LOGGER.info("Loaded strips.pl successfully.");
             } else {
                 LOGGER.warning("Could not find strips.pl at: " + stripsFile.getAbsolutePath());
             }
-            
-            if (domainFile.exists()) {
-                engine.addTheory(new alice.tuprolog.Theory(new java.io.FileInputStream(domainFile)));
-                LOGGER.info("Loaded remotecare_doman.pl successfully.");
-            } else {
-                LOGGER.warning("Could not find remotecare_doman.pl at: " + domainFile.getAbsolutePath());
-            }
 
+            if (domainFile.exists()) {
+                engine.addTheory(new Theory(new FileInputStream(domainFile)));
+                LOGGER.info("Loaded remotecare_domain.pl successfully.");
+            } else {
+                LOGGER.warning("Could not find remotecare_domain.pl at: " + domainFile.getAbsolutePath());
+            }
         } catch (final Exception e) {
             LOGGER.log(Level.SEVERE, "Failed to initialize tuProlog theories", e);
         }
     }
 
-    /**
-     * Spawns agents dynamically based on the provided configuration.
-     * This method iterates through the initial fleet, hospitals, nurses, doctors, and patients,
-     * creating corresponding agents in the environment.
-     *
-     * @param config The configuration object containing agent definitions.
-     */
-    private void spawnAgentsFromConfig(LoadConfig config) {
+    // Evaluates the clinical risk level for a patient based on pathology and vital
+    // signs using the tuProlog engine.
+    public static RiskLevel evaluateRiskWithProlog(final Prolog engine,
+            final String pathology,
+            final int hr,
+            final int bp,
+            final int spO2,
+            final int glucose) {
+        if (engine == null) {
+            return RiskLevel.GREEN;
+        }
+
+        final String normPathology = normalizeAtom(pathology, "unknown");
+        final Struct goal = new Struct(
+                "evaluate_risk",
+                new Struct(normPathology),
+                new alice.tuprolog.Int(hr),
+                new alice.tuprolog.Int(bp),
+                new alice.tuprolog.Int(spO2),
+                new alice.tuprolog.Int(glucose),
+                new alice.tuprolog.Var("Risk"));
+
+        try {
+            final SolveInfo info = engine.solve(goal);
+            if (info.isSuccess()) {
+                final alice.tuprolog.Term riskTerm = info.getVarValue("Risk");
+                if (riskTerm != null) {
+                    return switch (riskTerm.toString().trim().toLowerCase(Locale.ROOT)) {
+                        case "red" -> RiskLevel.RED;
+                        case "yellow" -> RiskLevel.YELLOW;
+                        default -> RiskLevel.GREEN;
+                    };
+                }
+            }
+        } catch (final Exception e) {
+            LOGGER.log(Level.WARNING, "Error solving risk evaluation for pathology: " + pathology, e);
+        }
+
+        return RiskLevel.GREEN;
+    }
+
+    private static String normalizeAtom(final String value, final String fallback) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        final String cleaned = value.trim()
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_")
+                .replaceAll("^_+|_+$", "");
+        return cleaned.isEmpty() ? fallback : cleaned;
+    }
+
+    // Spawns dynamic agents once the MAS runtime is active so their architectures
+    // and threads attach cleanly to Jason's local infrastructure.
+    private void spawnAgentsFromConfig(final LoadConfig config) {
         final RuntimeServices rs = getEnvironmentInfraTier().getRuntimeServices();
         try {
-            for (var amb : config.getInitialFleet()) {
-                rs.createAgent(amb.id(), amb.id(), "ambulance.asl", null, null, null, null);
-                LOGGER.info("Spawned ambulance agent: " + amb.id());
+            for (final var amb : config.getAmbulances().getAllAmbulances()) {
+                spawnSingleAgent(rs, amb.getId(), "ambulance.asl");
             }
-
-            for (var hosp : config.getHospitals()) {
-                rs.createAgent(hosp.id(), hosp.id(), "hospital.asl", null, null, null, null);
-                LOGGER.info("Spawned hospital agent: " + hosp.id());
+            for (final var hosp : config.getHospitals().all()) {
+                spawnSingleAgent(rs, hosp.getId(), "hospital.asl");
             }
-
-            for (var nurse : config.getNurses()) {
-                rs.createAgent(nurse.id(), nurse.id(), "nurse.asl", null, null, null, null);
-                LOGGER.info("Spawned nurse agent: " + nurse.id());
+            for (final var nurse : config.getNurses().all()) {
+                spawnSingleAgent(rs, nurse.getId(), "nurse.asl");
             }
-
-            for (var doc : config.getDoctors()) {
-                rs.createAgent(doc.id(), doc.id(), "doctor.asl", null, null, null, null);
-                LOGGER.info("Spawned doctor agent: " + doc.id());
+            for (final var doc : config.getDoctors().all()) {
+                spawnSingleAgent(rs, doc.getId(), "doctor.asl");
             }
-
-            for (var pat : config.getPatients()) {
-                rs.createAgent(pat.id(), pat.id(), "patient.asl", null, null, null, null);
-                LOGGER.info("Spawned patient agent: " + pat.id());
+            for (final var pat : config.getPatients().all()) {
+                spawnSingleAgent(rs, pat.name(), "patient.asl");
             }
-
-        } catch (Exception e) {
+        } catch (final Exception e) {
             LOGGER.log(Level.SEVERE, "Failed to spawn agents dynamically from configuration", e);
         }
     }
 
-    /**
-     * Queries the tuProlog engine for a care plan based on the given patient, pathology, and code.
-     * Returns the care plan as a string if successful, or an error message if the query fails.
-     *
-     * @param patient  The identifier of the patient.
-     * @param pathology The medical condition or pathology of the patient.
-     * @param code      The specific code related to the care plan.
-     * @return A string representation of the care plan or an error message.
-     */
-    public String queryCarePlan(String patient, String pathology, String code) {
+    private void spawnSingleAgent(final RuntimeServices rs, final String agentId, final String aslFileName)
+            throws Exception {
+        final String aslPath = ASL_BASE_PATH + aslFileName;
+        rs.createAgent(agentId, aslPath, null, null, null, null, null);
+        rs.startAgent(agentId);
+        LOGGER.info("Spawned agent: " + agentId + " using " + aslPath);
+    }
+
+    // Queries the tuProlog engine for a care plan given patient, pathology, and
+    // risk code.
+    public String queryCarePlan(final String patient, final String pathology, final String code) {
         if (engine == null) {
             return "no_engine";
         }
         try {
-            String queryStr = "care_plan(" + patient + ", " + pathology + ", " + code + ", Plan).";
-            SolveInfo info = engine.solve(queryStr);
+            final String queryStr = "care_plan(" + patient + ", " + pathology + ", " + code + ", Plan).";
+            final SolveInfo info = engine.solve(queryStr);
             if (info.isSuccess()) {
                 return info.getSolution().toString();
             }
-        } catch (Exception e) {
+        } catch (final Exception e) {
             LOGGER.log(Level.WARNING, "Error solving care plan query", e);
         }
         return "fail";

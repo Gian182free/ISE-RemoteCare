@@ -1,60 +1,87 @@
 package remotecare.model.field;
 
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
+import remotecare.model.ambulance.AmbulanceDirectory;
 import remotecare.model.ambulance.AmbulanceInfo;
+import remotecare.model.config.LoadConfig;
 import remotecare.model.general.Position;
+import remotecare.model.patient.PatientDirectory;
+import remotecare.model.patient.PatientInfo;
 
 /**
- * Field model representing a obstacle-free grid holding the active ambulance fleet.
+ * Field model representing an obstacle-free grid holding the ambulance fleet
+ * and tracking patient positions and ambulance boarding state.
  */
 public final class GridWorld {
 
     private final int mapSize;
-    private final Map<String, AmbulanceInfo> fleet = new LinkedHashMap<>();
+    private final AmbulanceDirectory ambulanceDirectory;
+    private final PatientDirectory patientDirectory;
 
     /**
-     * Initializes the grid world with a custom map size and an initial fleet configuration.
-     * 
-     * @param mapSize the dimension of the square grid (e.g., 50)
-     * @param initialFleet list of initial ambulance configurations
+     * Initializes the grid world with the specified configuration.
+     *
+     * @param config the configuration containing map size and directories
      */
-    public GridWorld(final int mapSize, final List<AmbulanceConfig> initialFleet) {
-        this.mapSize = mapSize;
-        for (final AmbulanceConfig cfg : initialFleet) {
-            fleet.put(cfg.id(), new AmbulanceInfo(cfg.id(), cfg.startPosition()));
-        }
+    public GridWorld(final LoadConfig config) {
+        this.mapSize = config.getMapSize();
+        this.ambulanceDirectory = config.getAmbulances();
+        this.patientDirectory = config.getPatients();
     }
 
     public int getMapSize() {
         return mapSize;
     }
 
+    public AmbulanceDirectory getAmbulanceDirectory() {
+        return ambulanceDirectory;
+    }
+
+    public PatientDirectory getPatientDirectory() {
+        return patientDirectory;
+    }
+    
     public synchronized void tick(final long currentTick) {
-        for (final AmbulanceInfo ambulance : fleet.values()) {
+        for (final AmbulanceInfo ambulance : ambulanceDirectory.getAllAmbulances()) {
             GridNavigator.advance(ambulance);
+        }
+
+        for (final PatientInfo p : patientDirectory.all()) {
+            if (p.isBoarded()) {
+                ambulanceDirectory.getAmbulance(p.boardedByAmbulance())
+                        .ifPresent(amb -> p.updatePosition(amb.getPosition()));
+            }
         }
     }
 
     public synchronized Optional<AmbulanceInfo> findNearestFreeAmbulance(final Position targetPosition) {
-        return fleet.values().stream()
-                .filter(AmbulanceInfo::isAvailable)
-                .min(Comparator.comparingInt(ambulance -> 
-                    ambulance.getPosition().manhattanDistanceTo(targetPosition)
-                ));
+        return ambulanceDirectory.findNearestAvailable(targetPosition);
     }
 
     public synchronized Optional<AmbulanceInfo> getAmbulance(final String id) {
-        return Optional.ofNullable(fleet.get(id));
+        return ambulanceDirectory.getAmbulance(id);
     }
 
     public synchronized List<AmbulanceInfo> getAllAmbulances() {
-        return List.copyOf(fleet.values());
+        return ambulanceDirectory.getAllAmbulances();
     }
 
-    public record AmbulanceConfig(String id, Position startPosition) {}
+    public synchronized void boardPatient(final String patientId, final String ambulanceId) {
+        final Optional<AmbulanceInfo> ambOpt = ambulanceDirectory.getAmbulance(ambulanceId);
+        patientDirectory.find(patientId).ifPresent(p -> {
+            p.boardAmbulance(ambulanceId);
+            ambOpt.ifPresent(amb -> p.updatePosition(amb.getPosition()));
+        });
+    }
+
+    public synchronized void dropOffPatient(final String patientId, final Position hospitalPosition) {
+        patientDirectory.find(patientId).ifPresent(p -> {
+            p.disembark();
+            if (hospitalPosition != null) {
+                p.updatePosition(hospitalPosition);
+            }
+        });
+    }
 }
