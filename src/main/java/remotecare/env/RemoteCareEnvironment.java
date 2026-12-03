@@ -15,7 +15,10 @@ import remotecare.model.clock.Clock;
 import remotecare.model.config.LoadConfig;
 import remotecare.model.field.GridWorld;
 import remotecare.model.general.Position;
+import remotecare.model.patient.PatientInfo;
 import remotecare.model.patient.RiskLevel;
+import remotecare.rbac.RbacPolicy;
+import remotecare.rbac.Role;
 import remotecare.view.RemoteCareGui;
 
 import java.io.File;
@@ -26,7 +29,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 // Main environment handling the RemoteCare simulation space, agent interaction loops,
-// and the embedded tuProlog engine for automated clinical planning.
+// role-based access checks, and the embedded tuProlog engine for clinical planning.
 public class RemoteCareEnvironment extends Environment {
 
     private static final Logger LOGGER = Logger.getLogger(RemoteCareEnvironment.class.getName());
@@ -36,6 +39,8 @@ public class RemoteCareEnvironment extends Environment {
     private static final String DEFAULT_MODE = "telehealth";
     private static final long DEFAULT_PERIOD_MS = 500L;
     private static final String ASL_BASE_PATH = "src/main/asl/";
+
+    private final RbacPolicy rbacPolicy = new RbacPolicy();
 
     private Prolog engine;
     private RemoteCareGui gui;
@@ -131,20 +136,43 @@ public class RemoteCareEnvironment extends Environment {
 
     @Override
     public boolean executeAction(final String agName, final Structure action) {
-        LOGGER.info(() -> "Execution request from [" + agName + "]: " + action);
+        final String functor = action.getFunctor();
+        final Role role = rbacPolicy.resolveRole(agName);
+
+        if (!rbacPolicy.isActionAllowed(agName, functor)) {
+            LOGGER.warning(() -> "[RBAC] DENIED action '" + action + "' for agent ["
+                    + agName + "] with role " + role);
+            if (gui != null) {
+                gui.updateAgentActivity(agName, "BLOCKED_RBAC", action.toString());
+                gui.recordEvent("[RBAC DENIED] " + agName + " -> " + action);
+            }
+            return false;
+        }
+
+        LOGGER.info(() -> "[RBAC] ALLOWED (" + role + ") execution request from ["
+                + agName + "]: " + action);
+
+        if (gui != null) {
+            gui.updateAgentActivity(agName, "ACTIVE", action.toString());
+            gui.recordEvent(agName + ": " + action);
+        }
 
         boolean success = true;
         try {
-            if ("move_to".equals(action.getFunctor()) && action.getArity() == 2) {
+            if ("move_to".equals(functor) && action.getArity() == 2) {
                 success = handleMoveTo(agName, action);
-            } else if ("board_patient".equals(action.getFunctor()) && action.getArity() == 1) {
+            } else if ("board_patient".equals(functor) && action.getArity() == 1) {
                 final String patientId = cleanTerm(action.getTerm(0));
                 gridWorld.boardPatient(patientId, agName);
-            } else if ("dropoff_patient".equals(action.getFunctor()) && action.getArity() == 3) {
+            } else if ("dropoff_patient".equals(functor) && action.getArity() == 3) {
                 final String patientId = cleanTerm(action.getTerm(0));
                 final int hx = parseIntTerm(action.getTerm(1));
                 final int hy = parseIntTerm(action.getTerm(2));
                 gridWorld.dropOffPatient(patientId, new Position(hx, hy));
+            } else if ("derive_care_plan".equals(functor) && action.getArity() == 2) {
+                final String patientId = cleanTerm(action.getTerm(0));
+                final String pathology = cleanTerm(action.getTerm(1));
+                handleDeriveCarePlan(agName, patientId, pathology);
             }
         } catch (final NoValueException e) {
             LOGGER.log(Level.WARNING, "Invalid numeric argument in action " + action + " from " + agName, e);
@@ -158,6 +186,37 @@ public class RemoteCareEnvironment extends Environment {
             }
         }
         return success;
+    }
+
+    private void handleDeriveCarePlan(final String agName, final String patientId, final String pathology) {
+        String resolvedRisk = "red";
+        if (gridWorld != null && gridWorld.getPatientDirectory() != null) {
+            for (final PatientInfo pat : gridWorld.getPatientDirectory().all()) {
+                if (pat.name().equalsIgnoreCase(patientId) && pat.currentRisk() != null) {
+                    resolvedRisk = pat.currentRisk().name().toLowerCase(Locale.ROOT);
+                    break;
+                }
+            }
+        }
+        final String riskCode = resolvedRisk;
+        final String pAtom = normalizeAtom(patientId, "patient");
+        final String pathAtom = normalizeAtom(pathology, "unknown");
+        final String planSolution = queryCarePlan(pAtom, pathAtom, riskCode);
+
+        LOGGER.info(() -> "[STRIPS] " + agName + " derived care plan for "
+                + pAtom + " (" + pathAtom + ", " + riskCode + "): " + planSolution);
+        if (gui != null) {
+            gui.recordEvent("[STRIPS] " + pAtom + " (" + riskCode + "): " + planSolution);
+        }
+    }
+
+    public boolean canAgentAccessData(final String agentName, final String dataScope) {
+        final boolean allowed = rbacPolicy.canAccessData(agentName, dataScope);
+        if (!allowed) {
+            LOGGER.warning(() -> "[RBAC] DENIED data scope '" + dataScope + "' for agent ["
+                    + agentName + "] with role " + rbacPolicy.resolveRole(agentName));
+        }
+        return allowed;
     }
 
     private static String cleanTerm(final Term term) {

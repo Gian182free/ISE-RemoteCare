@@ -34,3 +34,9 @@ Desktop.ini
 .env
 .env.*
 !.env.example
+gradlew
+gradlew.bat
+.vscode/settings.json
+gradle/libs.versions.toml
+gradle/wrapper/gradle-wrapper.jar
+gradle/wrapper/gradle-wrapper.properties
