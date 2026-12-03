@@ -1,11 +1,12 @@
 package remotecare.model.patient;
 
 /**
- * Enumeration representing the clinical risk tiers for patient triage and emergency routing,
+ * Enumeration representing the clinical risk tiers for patient triage and
+ * emergency routing,
  * providing conversion utilities for tuProlog integration.
  */
 public enum RiskLevel {
-    
+
     GREEN(1),
     YELLOW(2),
     RED(3);

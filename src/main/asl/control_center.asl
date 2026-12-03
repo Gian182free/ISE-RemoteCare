@@ -1,6 +1,7 @@
 // Control Center: centralized triage router receiving handle_emergency/4 from patients,
 // routing yellow cases to nurses, evaluating tele-check reports centrally,
-// dispatching ambulances + hospital CNP for red cases, and handing off to doctors.
+// dispatching ambulances + hospital CNP for red cases, handing off to doctors,
+// and coordinating patient return home after treatment completion.
 
 { include("include/kb_bootstrap.asl") }
 { include("include/cnp_initiator.asl") }
@@ -24,7 +25,7 @@ normalize_risk(yellow, yellow).
 normalize_risk('RED', red).
 normalize_risk(red, red).
 
-//Incoming Patient Reports (matches patient.asl handle_emergency/4)
+// Incoming Patient Reports (matches patient.asl handle_emergency/4)
 
 +!handle_emergency(Patient, Pos, Pathology, RawRisk)[source(Patient)]
    :  normalize_risk(RawRisk, green)
@@ -46,7 +47,7 @@ normalize_risk(red, red).
       .print("[CC] ", CallId, ": Red emergency from ", Patient, " (", Pathology, ") at ", Pos);
       !start_red_protocol(CallId).
 
-//Yellow Code Management (Territorial Nurses & Central Evaluation)
+// Yellow Code Management (Territorial Nurses & Central Evaluation)
 
 +!dispatch_nurse(CallId)
    :  case(CallId, Patient, Pos, Pathology, yellow)
@@ -84,7 +85,7 @@ normalize_risk(red, red).
       .abolish(case(CallId, _, _, _, _));
       .print("[CC] ", CallId, ": stabilized (", Normalized, ") after tele-check by ", Nurse).
 
-//Red Code Management (Ambulance Dispatch + Hospital CNP)
+// Red Code Management (Ambulance Dispatch + Hospital CNP)
 
 +!start_red_protocol(CallId)
    :  case(CallId, Patient, Pos, Pathology, red)
@@ -94,6 +95,7 @@ normalize_risk(red, red).
 +!dispatch_ambulance(CallId)
    :  case(CallId, Patient, Pos, _, red)
    <- !claim_ambulance(CallId, Amb);
+      -+mission_ref(CallId, Patient, Pos, Amb);
       .print("[CC] ", CallId, ": dispatching ", Amb, " to ", Patient, " at ", Pos);
       .send(Amb, achieve, pickup(CallId, Patient, Pos)).
 
@@ -121,7 +123,7 @@ normalize_risk(red, red).
       .wait(1000);
       !dispatch_ambulance(CallId).
 
-//Hospital CNP Callbacks (awarded/no-winner)
+// Hospital CNP Callbacks (awarded/no-winner)
 
 +!cnp_awarded(CallId, Hospital, admission(CallId, Patient, _, _, _))
    :  settled(CallId)
@@ -142,7 +144,6 @@ normalize_risk(red, red).
       };
       .send(Amb, tell, transport_to(CallId, Hospital)).
 
-
 +!cnp_no_winner(CallId, _)
    :  settled(CallId)
    <- true.
@@ -153,7 +154,7 @@ normalize_risk(red, red).
       .wait(1000);
       !cnp_start(CallId, admission(CallId, Patient, Pathology, Code, Pos), "hospital").
 
-//Ambulance Callbacks (pickup/delivery failures)
+// Ambulance Callbacks & Handoff to Doctors
 
 +delivered(CallId, Hospital)[source(Amb)]
    :  case(CallId, Patient, _, Pathology, _)
@@ -182,6 +183,15 @@ normalize_risk(red, red).
 +!notify_doctors([D | T], CallId, Patient, Pathology, Hospital)
    <- .send(D, achieve, treat_emergency(CallId, Patient, Pathology, Hospital));
       !notify_doctors(T, CallId, Patient, Pathology, Hospital).
+
+// Post-treatment discharge: return patient home once
++treatment_completed(CallId, Patient, Hospital)[source(_)]
+   :  not home_return_dispatched(CallId)
+      & mission_ref(CallId, Patient, Pos, Amb)
+      & hospital_pos(Hospital, HPos)
+   <- +home_return_dispatched(CallId);
+      .print("[CC] ", CallId, ": treatment completed at ", Hospital, "; sending ", Amb, " to return ", Patient, " home to ", Pos);
+      .send(Amb, achieve, return_patient_home(Patient, Pos, HPos)).
 
 +pickup_failed(CallId)[source(Amb)]
    :  dispatched(CallId, Amb)

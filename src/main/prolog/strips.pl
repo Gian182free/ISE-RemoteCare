@@ -1,35 +1,35 @@
-% STRIPS Planning Engine for RemoteCare
+% STRIPS Forward Planning Engine for RemoteCare
 
-plan(State, Goals, []) :-
-    satisfied(State, Goals).
+plan(State, Goals, Plan) :-
+    plan_forward(State, Goals, [State], 10, Plan).
 
-plan(State, Goals, [Action | RestOfPlan]) :-
-    select_goal(Goals, Goal, RemainingGoals),
-    achieves(Action, Goal),
-    can_apply(Action, State),
-    apply_action(Action, State, NextState),
-    plan(NextState, RemainingGoals, RestOfPlan).
+plan_forward(State, Goals, _, _, []) :-
+    satisfied(State, Goals), !.
+
+plan_forward(State, Goals, Visited, MaxDepth, [Action | RestOfPlan]) :-
+    MaxDepth > 0,
+    action(Action, Preconditions, AddList, DeleteList),
+    preconditions_hold(Preconditions, State),
+    apply_action_lists(State, AddList, DeleteList, NextState),
+    NextState \= State,
+    \+ member(NextState, Visited),
+    NextDepth is MaxDepth - 1,
+    plan_forward(NextState, Goals, [NextState | Visited], NextDepth, RestOfPlan).
+
+preconditions_hold([], _).
+preconditions_hold([\+ Cond | Rest], State) :- !,
+    \+ member(Cond, State),
+    preconditions_hold(Rest, State).
+preconditions_hold([Cond | Rest], State) :-
+    member(Cond, State),
+    preconditions_hold(Rest, State).
 
 % Check if all goals are satisfied in the current state
 satisfied(State, Goals) :-
     subset(Goals, State).
 
-% Select a goal from the list
-select_goal([Goal | Rest], Goal, Rest).
-
-% Define achieves relation between action and goal
-achieves(Action, Goal) :-
-    action(Action, _, AddList, _),
-    member(Goal, AddList).
-
-% Check if an action is applicable in the current state
-can_apply(Action, State) :-
-    action(Action, Preconditions, _, _),
-    subset(Preconditions, State).
-
-% Apply action: update state by removing DeleteList and adding AddList
-apply_action(Action, State, NextState) :-
-    action(Action, _, AddList, DeleteList),
+% Apply action: remove DeleteList and add AddList (without duplicates)
+apply_action_lists(State, AddList, DeleteList, NextState) :-
     subtract_list(State, DeleteList, TempState),
     union_list(TempState, AddList, NextState).
 

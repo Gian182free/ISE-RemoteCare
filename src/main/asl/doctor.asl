@@ -10,7 +10,7 @@
    <- +busy(CallId);
       .print("[DOC] ", Me, " at ", Hospital, " starting care plan for ", Patient,
              " (", Pathology, ") [", CallId, "]");
-      // Qui puoi agganciare la query a tuProlog / care plan se disponibile
+      derive_care_plan(Patient, Pathology);
       .wait(600);
       .print("[DOC] ", Me, " completed treatment for ", Patient, " [", CallId, "]");
       -busy(CallId);
