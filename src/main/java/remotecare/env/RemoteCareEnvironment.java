@@ -17,6 +17,7 @@ import remotecare.model.field.GridWorld;
 import remotecare.model.general.Position;
 import remotecare.model.patient.PatientInfo;
 import remotecare.model.patient.RiskLevel;
+import remotecare.model.patient.VitalSignsSimulator;
 import remotecare.rbac.RbacPolicy;
 import remotecare.rbac.Role;
 import remotecare.view.RemoteCareGui;
@@ -35,15 +36,16 @@ public class RemoteCareEnvironment extends Environment {
     private static final Logger LOGGER = Logger.getLogger(RemoteCareEnvironment.class.getName());
     private static volatile RemoteCareEnvironment instance;
 
-    private static final long DEFAULT_SEED = 2026L;
+    private static final long DEFAULT_SEED = 108L;
     private static final String DEFAULT_MODE = "telehealth";
-    private static final long DEFAULT_PERIOD_MS = 500L;
+    private static final long DEFAULT_PERIOD_MS = 350L;
     private static final String ASL_BASE_PATH = "src/main/asl/";
 
     private final RbacPolicy rbacPolicy = new RbacPolicy();
 
     private Prolog engine;
     private RemoteCareGui gui;
+    private VitalSignsSimulator vitalSimulator;
 
     private long seed = DEFAULT_SEED;
     private String mode = DEFAULT_MODE;
@@ -76,8 +78,11 @@ public class RemoteCareEnvironment extends Environment {
         initializePrologEngine();
 
         final LoadConfig config = LoadConfig.load();
+        this.vitalSimulator = new VitalSignsSimulator(seed);
 
         for (final var pat : config.getPatients().all()) {
+            pat.activate();
+            this.vitalSimulator.registerPatient(pat);
             final RiskLevel evaluatedRisk = evaluateRiskWithProlog(
                     engine,
                     pat.pathology(),
@@ -112,6 +117,11 @@ public class RemoteCareEnvironment extends Environment {
                 spawnAgentsFromConfig(pendingConfig);
             }
             gridWorld.tick(tick);
+
+            if (vitalSimulator != null && gridWorld != null && gridWorld.getPatientDirectory() != null) {
+                vitalSimulator.tick(tick, gridWorld.getPatientDirectory().all(), engine);
+            }
+
             if (gui != null) {
                 gui.refresh();
             }
@@ -168,7 +178,30 @@ public class RemoteCareEnvironment extends Environment {
                 final String patientId = cleanTerm(action.getTerm(0));
                 final int hx = parseIntTerm(action.getTerm(1));
                 final int hy = parseIntTerm(action.getTerm(2));
-                gridWorld.dropOffPatient(patientId, new Position(hx, hy));
+                final Position dropPos = new Position(hx, hy);
+                gridWorld.dropOffPatient(patientId, dropPos);
+                if (vitalSimulator != null && gridWorld.getPatientDirectory() != null) {
+                    gridWorld.getPatientDirectory().find(patientId).ifPresent(pat -> {
+                        if (dropPos.equals(pat.homePosition())) {
+                            vitalSimulator.stabilizePatient(pat);
+                            gridWorld.getAmbulance(agName).ifPresent(amb -> {
+                                amb.clearDestination();
+                                amb.setAvailable(true);
+                            });
+                        }
+                    });
+                }
+            } else if ("stabilize_patient".equals(functor) && action.getArity() == 1) {
+                final String patientId = cleanTerm(action.getTerm(0));
+                if (vitalSimulator != null && gridWorld != null && gridWorld.getPatientDirectory() != null) {
+                    gridWorld.getPatientDirectory().find(patientId).ifPresent(pat -> {
+                        vitalSimulator.stabilizePatient(pat);
+                        LOGGER.info(() -> "[NURSE-CARE] " + agName + " stabilized " + patientId + " to GREEN");
+                        if (gui != null) {
+                            gui.recordEvent("[NURSE-CARE] " + agName + " stabilized " + patientId + " -> GREEN");
+                        }
+                    });
+                }
             } else if ("derive_care_plan".equals(functor) && action.getArity() == 2) {
                 final String patientId = cleanTerm(action.getTerm(0));
                 final String pathology = cleanTerm(action.getTerm(1));

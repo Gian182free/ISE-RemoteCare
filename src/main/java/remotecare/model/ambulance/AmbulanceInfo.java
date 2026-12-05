@@ -66,8 +66,17 @@ public final class AmbulanceInfo {
 
     public synchronized void setDestination(final Position target) {
         this.destination = target;
+        if (target == null) {
+            this.arrived = false;
+            return;
+        }
         this.arrived = (position.x() == target.x() && position.y() == target.y());
         this.available = false;
+    }
+
+    public synchronized void clearDestination() {
+        this.destination = null;
+        this.arrived = false;
     }
 
     public synchronized boolean isAvailable() {

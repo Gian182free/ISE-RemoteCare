@@ -50,6 +50,10 @@ public final class RemoteCareGui {
     private static final Color LEGEND_TEXT = new Color(51, 65, 85);
     private static final Color PANEL_BG = new Color(248, 250, 252);
 
+    private static final Color ROW_GREEN = new Color(220, 252, 231);
+    private static final Color ROW_YELLOW = new Color(254, 249, 195);
+    private static final Color ROW_RED = new Color(254, 226, 226);
+
     private static final int MAX_RECENT_EVENTS = 25;
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -184,11 +188,36 @@ public final class RemoteCareGui {
                 final Component c = super.getTableCellRendererComponent(
                         table, value, isSelected, hasFocus, row, column);
                 setToolTipText(value != null ? value.toString() : null);
+
+                if (!isSelected) {
+                    final Object agentObj = table.getModel().getValueAt(row, 0);
+                    final Color bg = rowColorForAgent(agentObj != null ? agentObj.toString() : null);
+                    c.setBackground(bg != null ? bg : Color.WHITE);
+                    c.setForeground(new Color(15, 23, 42));
+                }
                 return c;
             }
         });
 
         return split;
+    }
+
+    private Color rowColorForAgent(final String agentName) {
+        if (agentName == null || gridWorld == null || gridWorld.getPatientDirectory() == null) {
+            return null;
+        }
+        return gridWorld.getPatientDirectory().find(agentName)
+                .map(pat -> {
+                    if (pat.currentRisk() == null) {
+                        return ROW_GREEN;
+                    }
+                    return switch (pat.currentRisk()) {
+                        case RED -> ROW_RED;
+                        case YELLOW -> ROW_YELLOW;
+                        case GREEN -> ROW_GREEN;
+                    };
+                })
+                .orElse(null);
     }
 
     public void updateAgentActivity(final String agentName, final String status, final String action) {
@@ -239,7 +268,9 @@ public final class RemoteCareGui {
                 final String status = pat.isBoarded()
                         ? "BOARDED (" + pat.boardedByAmbulance() + ")"
                         : risk;
-                final String action = pat.pathology() + " @ " + pat.position();
+                final String vitals = String.format("HR=%d BP=%d SpO2=%d Glu=%d",
+                        pat.heartRate(), pat.bloodPressure(), pat.spO2(), pat.glucose());
+                final String action = pat.pathology() + " [" + vitals + "] @ " + pat.position();
                 actorRows.put(pat.name(), new ActorRow(
                         pat.name(),
                         Role.PATIENT.name(),

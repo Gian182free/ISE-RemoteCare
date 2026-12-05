@@ -79,6 +79,7 @@
       !wait_reach(PX, PY);
       -+my_pos(PX, PY);
       dropoff_patient(Patient, PX, PY);
+      .send(control_center, tell, returned_home(Patient, pos(PX, PY)));
       .print("[AMB] ", Me, " returned ", Patient, " home at (", PX, ",", PY, ")");
       !return_to_base.
 

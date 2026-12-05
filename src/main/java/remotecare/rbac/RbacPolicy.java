@@ -37,6 +37,10 @@ public final class RbacPolicy {
                 "admit_patient",
                 "discharge_patient"));
         ALLOWED_ACTIONS.put(Role.UNKNOWN, Set.of());
+        ALLOWED_ACTIONS.put(Role.NURSE, Set.of(
+                "telecheck",
+                "update_triage_status",
+                "stabilize_patient"));
 
         ALLOWED_DATA_SCOPES.put(Role.AMBULANCE, Set.of("transport_position", "emergency_code"));
         ALLOWED_DATA_SCOPES.put(Role.DOCTOR, Set.of("vitals", "medical_history", "therapy", "drug_interactions"));

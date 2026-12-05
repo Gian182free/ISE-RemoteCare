@@ -79,29 +79,38 @@ warning_pathology(arrhythmia).
 warning_pathology(hypoglycemia).
 warning_pathology(hyperglycemia).
 
-% Dynamic Risk Evaluation Rules
+% Dynamic Risk Evaluation Rules (vital signs + pathology severity)
 
-evaluate_risk(Pathology, HR, BP, SpO2, Glucose, red) :-
-    ( critical_pathology(Pathology)
-    ; threshold(spo2, red, max_exclusive, SpO2Max), SpO2 < SpO2Max
-    ; threshold(bp, red, high_inclusive, BPHigh), BP >= BPHigh
-    ; threshold(bp, red, low_inclusive, BPLow), BP < BPLow
-    ; threshold(hr, red, high_inclusive, HRHigh), HR >= HRHigh
-    ; threshold(hr, red, low_inclusive, HRLow), HR < HRLow
-    ; threshold(glucose, red, high_inclusive, GluHigh), Glucose >= GluHigh
-    ; threshold(glucose, red, low_inclusive, GluLow), Glucose < GluLow
-    ),
-    !.
-
-evaluate_risk(Pathology, HR, BP, SpO2, Glucose, yellow) :-
-    ( warning_pathology(Pathology)
-    ; threshold(spo2, yellow, max_inclusive, SpO2Warn), SpO2 =< SpO2Warn
+abnormal_vital(HR, BP, SpO2, Glucose) :-
+    ( threshold(spo2, yellow, max_inclusive, SpO2Warn), SpO2 =< SpO2Warn
     ; threshold(bp, yellow, high_inclusive, BPHighW), BP >= BPHighW
     ; threshold(bp, yellow, low_inclusive, BPLowW), BP < BPLowW
     ; threshold(hr, yellow, high_inclusive, HRHighW), HR >= HRHighW
     ; threshold(hr, yellow, low_inclusive, HRLowW), HR < HRLowW
     ; threshold(glucose, yellow, high_inclusive, GluHighW), Glucose >= GluHighW
     ; threshold(glucose, yellow, low_inclusive, GluLowW), Glucose < GluLowW
+    ).
+
+critical_vital(HR, BP, SpO2, Glucose) :-
+    ( threshold(spo2, red, max_exclusive, SpO2Max), SpO2 < SpO2Max
+    ; threshold(bp, red, high_inclusive, BPHigh), BP >= BPHigh
+    ; threshold(bp, red, low_inclusive, BPLow), BP < BPLow
+    ; threshold(hr, red, high_inclusive, HRHigh), HR >= HRHigh
+    ; threshold(hr, red, low_inclusive, HRLow), HR < HRLow
+    ; threshold(glucose, red, high_inclusive, GluHigh), Glucose >= GluHigh
+    ; threshold(glucose, red, low_inclusive, GluLow), Glucose < GluLow
+    ).
+
+evaluate_risk(Pathology, HR, BP, SpO2, Glucose, red) :-
+    ( critical_vital(HR, BP, SpO2, Glucose)
+    ; critical_pathology(Pathology), abnormal_vital(HR, BP, SpO2, Glucose)
+    ),
+    !.
+
+evaluate_risk(Pathology, HR, BP, SpO2, Glucose, yellow) :-
+    ( abnormal_vital(HR, BP, SpO2, Glucose)
+    ; warning_pathology(Pathology),
+      ( BP >= 132 ; HR >= 92 ; Glucose < 75 ; Glucose > 160 )
     ),
     !.
 

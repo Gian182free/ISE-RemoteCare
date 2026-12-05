@@ -32,7 +32,7 @@ normalize_risk(red, red).
    <- .print("[CC] Green status for ", Patient, " (", Pathology, ") at ", Pos, "; routine monitoring").
 
 +!handle_emergency(Patient, Pos, Pathology, RawRisk)[source(Patient)]
-   :  normalize_risk(RawRisk, yellow)
+   :  normalize_risk(RawRisk, yellow) & not case(_, Patient, _, _, _)
    <- !next_call_id(N);
       .concat("call_", N, CallId);
       +case(CallId, Patient, Pos, Pathology, yellow);
@@ -40,12 +40,20 @@ normalize_risk(red, red).
       !dispatch_nurse(CallId).
 
 +!handle_emergency(Patient, Pos, Pathology, RawRisk)[source(Patient)]
-   :  normalize_risk(RawRisk, red)
+   :  normalize_risk(RawRisk, yellow) & case(ActiveCall, Patient, _, _, _)
+   <- .print("[CC] Ignoring duplicate yellow alert from ", Patient, " (active: ", ActiveCall, ")").
+
++!handle_emergency(Patient, Pos, Pathology, RawRisk)[source(Patient)]
+   :  normalize_risk(RawRisk, red) & not case(_, Patient, _, _, _)
    <- !next_call_id(N);
       .concat("call_", N, CallId);
       +case(CallId, Patient, Pos, Pathology, red);
       .print("[CC] ", CallId, ": Red emergency from ", Patient, " (", Pathology, ") at ", Pos);
       !start_red_protocol(CallId).
+
++!handle_emergency(Patient, Pos, Pathology, RawRisk)[source(Patient)]
+   :  normalize_risk(RawRisk, red) & case(ActiveCall, Patient, _, _, _)
+   <- .print("[CC] Ignoring duplicate red alert from ", Patient, " (active: ", ActiveCall, ")").
 
 // Yellow Code Management (Territorial Nurses & Central Evaluation)
 
@@ -64,7 +72,7 @@ normalize_risk(red, red).
 
 -!dispatch_nurse(CallId)
    <- .print("[CC] No free nurse for ", CallId, "; retrying...");
-      .wait(1000);
+      .wait(1500);
       !dispatch_nurse(CallId).
 
 // Central evaluation of the nurse follow-up report: promote to red or close case
@@ -120,7 +128,7 @@ normalize_risk(red, red).
 
 -!dispatch_ambulance(CallId)
    <- .print("[CC] No ambulance available for ", CallId, "; retrying...");
-      .wait(1000);
+      .wait(1500);
       !dispatch_ambulance(CallId).
 
 // Hospital CNP Callbacks (awarded/no-winner)
@@ -160,9 +168,11 @@ normalize_risk(red, red).
    :  case(CallId, Patient, _, Pathology, _)
    <- .abolish(delivered(CallId, Hospital)[source(Amb)]);
       +settled(CallId);
-      -busy_amb(Amb);
       -dispatched(CallId, Amb);
       -+admitted_to(CallId, Hospital);
+      if (not mission_ref(CallId, Patient, _, Amb)) {
+         -busy_amb(Amb);
+      };
       .print("[CC] ", CallId, ": ", Patient, " delivered to ", Hospital, " by ", Amb);
       !handoff_to_doctors(CallId, Patient, Pathology, Hospital);
       .abolish(excluded(CallId, _));
@@ -188,10 +198,15 @@ normalize_risk(red, red).
 +treatment_completed(CallId, Patient, Hospital)[source(_)]
    :  not home_return_dispatched(CallId)
       & mission_ref(CallId, Patient, Pos, Amb)
-      & hospital_pos(Hospital, HPos)
    <- +home_return_dispatched(CallId);
-      .print("[CC] ", CallId, ": treatment completed at ", Hospital, "; sending ", Amb, " to return ", Patient, " home to ", Pos);
-      .send(Amb, achieve, return_patient_home(Patient, Pos, HPos)).
+      +returning_patient(Amb, Patient, CallId);
+      if (hospital_pos(Hospital, HPos)) {
+         .print("[CC] ", CallId, ": treatment completed at ", Hospital, "; sending ", Amb, " to return ", Patient, " home to ", Pos);
+         .send(Amb, achieve, return_patient_home(Patient, Pos, HPos));
+      } else {
+         .print("[CC] ", CallId, ": treatment completed at ", Hospital, "; sending ", Amb, " to return ", Patient, " home to ", Pos);
+         .send(Amb, achieve, return_patient_home(Patient, Pos, pos(15, 15)));
+      }.
 
 +pickup_failed(CallId)[source(Amb)]
    :  dispatched(CallId, Amb)
@@ -208,3 +223,21 @@ normalize_risk(red, red).
       +excluded(CallId, Hospital);
       .print("[CC] ", CallId, ": delivery failed at ", Hospital, "; reopening CNP");
       !cnp_start(CallId, admission(CallId, Patient, Pathology, red, Pos), "hospital").
+
+// Cleanup completed call beliefs once return-home has been dispatched
++treatment_completed(CallId, Patient, _)[source(_)]
+   :  home_return_dispatched(CallId)
+   <- -settled(CallId);
+      -home_return_dispatched(CallId);
+      .abolish(mission_ref(CallId, Patient, _, _)).
+
++returned_home(Patient, Pos)[source(Amb)]
+   <- .abolish(returned_home(Patient, Pos)[source(Amb)]);
+      .abolish(returning_patient(Amb, Patient, _));
+      -busy_amb(Amb);
+      .print("[CC] ", Patient, " back home at ", Pos).
+
++returned_home(Patient, Pos)[source(_)]
+   <- .abolish(returned_home(Patient, Pos)[source(_)]);
+      .abolish(returning_patient(_, Patient, _));
+      .print("[CC] ", Patient, " back home at ", Pos).
