@@ -12,7 +12,8 @@
              " (", Pathology, ") [", CallId, "]");
       derive_care_plan(Patient, Pathology);
       .wait(600);
-      .print("[DOC] ", Me, " completed treatment for ", Patient, " [", CallId, "]");
+      discharge_patient(Patient);
+      .print("[DOC] ", Me, " completed treatment and discharged ", Patient, " [", CallId, "]");
       -busy(CallId);
       .send(control_center, tell, treatment_completed(CallId, Patient, Hospital)).
 

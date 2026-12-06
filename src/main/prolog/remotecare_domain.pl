@@ -1,4 +1,4 @@
-% STRIPS domain actions and clinical rules for RemoteCare
+% Clinical Intervention Plan Generation for RemoteCare
 
 action(check_vitals(Patient),
         [pending_check(Patient), sensor_active(Patient)],
@@ -115,3 +115,34 @@ evaluate_risk(Pathology, HR, BP, SpO2, Glucose, yellow) :-
     !.
 
 evaluate_risk(_, _, _, _, _, green).
+
+% Clinical thresholds for triggering simulated RED/YELLOW events
+red_trigger(hr, 125).
+red_trigger(bp, 185).
+red_trigger(spo2_max, 87).
+
+yellow_trigger(hr, 98).
+yellow_trigger(bp, 145).
+yellow_trigger(glucose_max, 65).
+
+% Check whether a vital sign breaches a target threshold
+exceeds_threshold(Value, Target) :-
+   Value >= Target.
+
+below_threshold(Value, Target) :-
+   Value =< Target.
+
+% Clinical thresholds for triggering simulated RED/YELLOW events
+red_trigger(hr, 125).
+red_trigger(bp, 185).
+red_trigger(spo2_max, 87).
+
+yellow_trigger(hr, 98).
+yellow_trigger(bp, 145).
+yellow_trigger(glucose_max, 65).
+
+% Physical sensor bounds for clamping simulated vital signs
+vital_bounds(hr, 55, 180).
+vital_bounds(bp, 90, 210).
+vital_bounds(spo2, 85, 100).
+vital_bounds(glucose, 55, 250).
