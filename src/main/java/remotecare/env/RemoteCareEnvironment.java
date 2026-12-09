@@ -1,16 +1,11 @@
 package remotecare.env;
 
-import alice.tuprolog.Prolog;
-import alice.tuprolog.SolveInfo;
-import alice.tuprolog.Struct;
-import alice.tuprolog.Theory;
 import jason.NoValueException;
 import jason.asSyntax.Literal;
 import jason.asSyntax.NumberTerm;
 import jason.asSyntax.Structure;
 import jason.asSyntax.Term;
 import jason.environment.Environment;
-import jason.runtime.RuntimeServices;
 import remotecare.model.clock.Clock;
 import remotecare.model.config.LoadConfig;
 import remotecare.model.field.GridWorld;
@@ -22,12 +17,12 @@ import remotecare.rbac.RbacPolicy;
 import remotecare.rbac.Role;
 import remotecare.view.RemoteCareGui;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import alice.tuprolog.Prolog;
 
 // Main environment handling the RemoteCare simulation space, agent interaction loops,
 // role-based access checks, and the embedded tuProlog engine for clinical planning.
@@ -39,11 +34,11 @@ public class RemoteCareEnvironment extends Environment {
     private static final long DEFAULT_SEED = 108L;
     private static final String DEFAULT_MODE = "telehealth";
     private static final long DEFAULT_PERIOD_MS = 350L;
-    private static final String ASL_BASE_PATH = "src/main/asl/";
 
     private final RbacPolicy rbacPolicy = new RbacPolicy();
+    private final AgentSpawner agentSpawner = new AgentSpawner();
 
-    private Prolog engine;
+    private PrologClinicalEngine clinicalEngine;
     private RemoteCareGui gui;
     private VitalSignsSimulator vitalSimulator;
 
@@ -61,30 +56,17 @@ public class RemoteCareEnvironment extends Environment {
 
     @Override
     public void init(final String[] args) {
-        for (final String arg : args == null ? new String[0] : args) {
-            if (arg.startsWith("seed=")) {
-                seed = Long.parseLong(arg.substring("seed=".length()));
-            } else if (arg.startsWith("mode=")) {
-                mode = arg.substring("mode=".length());
-            } else if (arg.startsWith("period=")) {
-                periodMs = Long.parseLong(arg.substring("period=".length()));
-            } else if (arg.equals("gui")) {
-                guiRequested = true;
-            }
-        }
-
+        parseArgs(args);
         instance = this;
 
-        initializePrologEngine();
-
+        this.clinicalEngine = new PrologClinicalEngine();
         final LoadConfig config = LoadConfig.load();
         this.vitalSimulator = new VitalSignsSimulator(seed);
 
         for (final var pat : config.getPatients().all()) {
             pat.activate();
             this.vitalSimulator.registerPatient(pat);
-            final RiskLevel evaluatedRisk = evaluateRiskWithProlog(
-                    engine,
+            final RiskLevel evaluatedRisk = clinicalEngine.evaluateRisk(
                     pat.pathology(),
                     pat.heartRate(),
                     pat.bloodPressure(),
@@ -114,12 +96,12 @@ public class RemoteCareEnvironment extends Environment {
             }
             if (!agentsSpawned && pendingConfig != null) {
                 agentsSpawned = true;
-                spawnAgentsFromConfig(pendingConfig);
+                agentSpawner.spawnFromConfig(getEnvironmentInfraTier().getRuntimeServices(), pendingConfig);
             }
             gridWorld.tick(tick);
 
             if (vitalSimulator != null && gridWorld != null && gridWorld.getPatientDirectory() != null) {
-                vitalSimulator.tick(tick, gridWorld.getPatientDirectory().all(), engine);
+                vitalSimulator.tick(tick, gridWorld.getPatientDirectory().all(), clinicalEngine.engine());
             }
 
             if (gui != null) {
@@ -129,11 +111,37 @@ public class RemoteCareEnvironment extends Environment {
         });
         this.clock.start(periodMs);
 
-        final String summary = "RemoteCareEnvironment operational: mode=" + mode
+        LOGGER.info("RemoteCareEnvironment operational: mode=" + mode
                 + " seed=" + seed
                 + " period=" + periodMs + "ms"
-                + " gui=" + guiRequested;
-        LOGGER.info(summary);
+                + " gui=" + guiRequested);
+    }
+
+    private void parseArgs(final String[] args) {
+        for (final String arg : args == null ? new String[0] : args) {
+            if (arg.startsWith("seed=")) {
+                seed = Long.parseLong(arg.substring("seed=".length()));
+            } else if (arg.startsWith("mode=")) {
+                mode = arg.substring("mode=".length());
+            } else if (arg.startsWith("period=")) {
+                periodMs = Long.parseLong(arg.substring("period=".length()));
+            } else if (arg.equals("gui")) {
+                guiRequested = true;
+            }
+        }
+    }
+
+    public static RiskLevel evaluateRiskWithProlog(final Prolog engine,
+            final String pathology,
+            final int hr,
+            final int bp,
+            final int spO2,
+            final int glucose) {
+        if (engine == null) {
+            return RiskLevel.GREEN;
+        }
+        final PrologClinicalEngine tempEngine = new PrologClinicalEngine(engine);
+        return tempEngine.evaluateRisk(pathology, hr, bp, spO2, glucose);
     }
 
     @Override
@@ -175,37 +183,16 @@ public class RemoteCareEnvironment extends Environment {
                 final String patientId = cleanTerm(action.getTerm(0));
                 gridWorld.boardPatient(patientId, agName);
             } else if ("dropoff_patient".equals(functor) && action.getArity() == 3) {
-                final String patientId = cleanTerm(action.getTerm(0));
-                final int hx = parseIntTerm(action.getTerm(1));
-                final int hy = parseIntTerm(action.getTerm(2));
-                final Position dropPos = new Position(hx, hy);
-                gridWorld.dropOffPatient(patientId, dropPos);
-                if (vitalSimulator != null && gridWorld.getPatientDirectory() != null) {
-                    gridWorld.getPatientDirectory().find(patientId).ifPresent(pat -> {
-                        if (dropPos.equals(pat.homePosition())) {
-                            vitalSimulator.stabilizePatient(pat);
-                            gridWorld.getAmbulance(agName).ifPresent(amb -> {
-                                amb.clearDestination();
-                                amb.setAvailable(true);
-                            });
-                        }
-                    });
-                }
+                handleDropOff(agName, action);
             } else if ("stabilize_patient".equals(functor) && action.getArity() == 1) {
-                final String patientId = cleanTerm(action.getTerm(0));
-                if (vitalSimulator != null && gridWorld != null && gridWorld.getPatientDirectory() != null) {
-                    gridWorld.getPatientDirectory().find(patientId).ifPresent(pat -> {
-                        vitalSimulator.stabilizePatient(pat);
-                        LOGGER.info(() -> "[NURSE-CARE] " + agName + " stabilized " + patientId + " to GREEN");
-                        if (gui != null) {
-                            gui.recordEvent("[NURSE-CARE] " + agName + " stabilized " + patientId + " -> GREEN");
-                        }
-                    });
-                }
+                handleStabilize(agName, action);
             } else if ("derive_care_plan".equals(functor) && action.getArity() == 2) {
                 final String patientId = cleanTerm(action.getTerm(0));
                 final String pathology = cleanTerm(action.getTerm(1));
                 handleDeriveCarePlan(agName, patientId, pathology);
+            } else if ("discharge_patient".equals(functor) && action.getArity() == 1) {
+                final String patientId = cleanTerm(action.getTerm(0));
+                markPatientGreen(patientId);
             }
         } catch (final NoValueException e) {
             LOGGER.log(Level.WARNING, "Invalid numeric argument in action " + action + " from " + agName, e);
@@ -221,25 +208,70 @@ public class RemoteCareEnvironment extends Environment {
         return success;
     }
 
+    private void handleDropOff(final String agName, final Structure action) throws NoValueException {
+        final String patientId = cleanTerm(action.getTerm(0));
+        final int hx = parseIntTerm(action.getTerm(1));
+        final int hy = parseIntTerm(action.getTerm(2));
+        final Position dropPos = new Position(hx, hy);
+        gridWorld.dropOffPatient(patientId, dropPos);
+        if (vitalSimulator != null && gridWorld.getPatientDirectory() != null) {
+            gridWorld.getPatientDirectory().find(patientId).ifPresent(pat -> {
+                if (dropPos.equals(pat.homePosition())) {
+                    vitalSimulator.stabilizePatient(pat);
+                    gridWorld.getAmbulance(agName).ifPresent(amb -> {
+                        amb.clearDestination();
+                        amb.setAvailable(true);
+                    });
+                }
+            });
+        }
+    }
+
+    private void handleStabilize(final String agName, final Structure action) {
+        final String patientId = cleanTerm(action.getTerm(0));
+        if (vitalSimulator != null && gridWorld != null && gridWorld.getPatientDirectory() != null) {
+            gridWorld.getPatientDirectory().find(patientId).ifPresent(pat -> {
+                vitalSimulator.stabilizePatient(pat);
+                LOGGER.info(() -> "[NURSE-CARE] " + agName + " stabilized " + patientId + " to GREEN");
+                if (gui != null) {
+                    gui.recordEvent("[NURSE-CARE] " + agName + " stabilized " + patientId + " -> GREEN");
+                }
+            });
+        }
+    }
+
+    // Stabilize patient vitals and mark GREEN upon discharge or home arrival
+    private void markPatientGreen(final String patientId) {
+        if (vitalSimulator == null || gridWorld == null || gridWorld.getPatientDirectory() == null) {
+            return;
+        }
+        gridWorld.getPatientDirectory().find(patientId).ifPresent(pat -> {
+            vitalSimulator.stabilizePatient(pat);
+            if (gui != null) {
+                gui.recordEvent("[ER-DISCHARGE] " + patientId + " stabilized -> GREEN");
+            }
+        });
+    }
+
     private void handleDeriveCarePlan(final String agName, final String patientId, final String pathology) {
-        String resolvedRisk = "red";
+        String risk = "red";
         if (gridWorld != null && gridWorld.getPatientDirectory() != null) {
             for (final PatientInfo pat : gridWorld.getPatientDirectory().all()) {
                 if (pat.name().equalsIgnoreCase(patientId) && pat.currentRisk() != null) {
-                    resolvedRisk = pat.currentRisk().name().toLowerCase(Locale.ROOT);
+                    risk = pat.currentRisk().name().toLowerCase(Locale.ROOT);
                     break;
                 }
             }
         }
-        final String riskCode = resolvedRisk;
-        final String pAtom = normalizeAtom(patientId, "patient");
-        final String pathAtom = normalizeAtom(pathology, "unknown");
-        final String planSolution = queryCarePlan(pAtom, pathAtom, riskCode);
+        final String resolvedRisk = risk;
+        final String planSolution = clinicalEngine.queryCarePlan(patientId, pathology, resolvedRisk);
 
         LOGGER.info(() -> "[STRIPS] " + agName + " derived care plan for "
-                + pAtom + " (" + pathAtom + ", " + riskCode + "): " + planSolution);
+                + PrologClinicalEngine.normalizeAtom(patientId, "patient")
+                + " (" + PrologClinicalEngine.normalizeAtom(pathology, "unknown")
+                + ", " + resolvedRisk + "): " + planSolution);
         if (gui != null) {
-            gui.recordEvent("[STRIPS] " + pAtom + " (" + riskCode + "): " + planSolution);
+            gui.recordEvent("[STRIPS] " + patientId + " (" + resolvedRisk + "): " + planSolution);
         }
     }
 
@@ -302,132 +334,7 @@ public class RemoteCareEnvironment extends Environment {
         return mode;
     }
 
-    private void initializePrologEngine() {
-        try {
-            LOGGER.info("Initializing tuProlog engine for clinical reasoning...");
-            engine = new Prolog();
-
-            final File stripsFile = new File("src/main/prolog/strips.pl");
-            final File domainFile = new File("src/main/prolog/remotecare_domain.pl");
-
-            if (stripsFile.exists()) {
-                engine.addTheory(new Theory(new FileInputStream(stripsFile)));
-                LOGGER.info("Loaded strips.pl successfully.");
-            } else {
-                LOGGER.warning("Could not find strips.pl at: " + stripsFile.getAbsolutePath());
-            }
-
-            if (domainFile.exists()) {
-                engine.addTheory(new Theory(new FileInputStream(domainFile)));
-                LOGGER.info("Loaded remotecare_domain.pl successfully.");
-            } else {
-                LOGGER.warning("Could not find remotecare_domain.pl at: " + domainFile.getAbsolutePath());
-            }
-        } catch (final Exception e) {
-            LOGGER.log(Level.SEVERE, "Failed to initialize tuProlog theories", e);
-        }
-    }
-
-    // Evaluates the clinical risk level for a patient based on pathology and vital
-    // signs using the tuProlog engine.
-    public static RiskLevel evaluateRiskWithProlog(final Prolog engine,
-            final String pathology,
-            final int hr,
-            final int bp,
-            final int spO2,
-            final int glucose) {
-        if (engine == null) {
-            return RiskLevel.GREEN;
-        }
-
-        final String normPathology = normalizeAtom(pathology, "unknown");
-        final Struct goal = new Struct(
-                "evaluate_risk",
-                new Struct(normPathology),
-                new alice.tuprolog.Int(hr),
-                new alice.tuprolog.Int(bp),
-                new alice.tuprolog.Int(spO2),
-                new alice.tuprolog.Int(glucose),
-                new alice.tuprolog.Var("Risk"));
-
-        try {
-            final SolveInfo info = engine.solve(goal);
-            if (info.isSuccess()) {
-                final alice.tuprolog.Term riskTerm = info.getVarValue("Risk");
-                if (riskTerm != null) {
-                    return switch (riskTerm.toString().trim().toLowerCase(Locale.ROOT)) {
-                        case "red" -> RiskLevel.RED;
-                        case "yellow" -> RiskLevel.YELLOW;
-                        default -> RiskLevel.GREEN;
-                    };
-                }
-            }
-        } catch (final Exception e) {
-            LOGGER.log(Level.WARNING, "Error solving risk evaluation for pathology: " + pathology, e);
-        }
-
-        return RiskLevel.GREEN;
-    }
-
-    private static String normalizeAtom(final String value, final String fallback) {
-        if (value == null || value.isBlank()) {
-            return fallback;
-        }
-        final String cleaned = value.trim()
-                .toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9]+", "_")
-                .replaceAll("^_+|_+$", "");
-        return cleaned.isEmpty() ? fallback : cleaned;
-    }
-
-    // Spawns dynamic agents once the MAS runtime is active so their architectures
-    // and threads attach cleanly to Jason's local infrastructure.
-    private void spawnAgentsFromConfig(final LoadConfig config) {
-        final RuntimeServices rs = getEnvironmentInfraTier().getRuntimeServices();
-        try {
-            for (final var amb : config.getAmbulances().getAllAmbulances()) {
-                spawnSingleAgent(rs, amb.getId(), "ambulance.asl");
-            }
-            for (final var hosp : config.getHospitals().all()) {
-                spawnSingleAgent(rs, hosp.getId(), "hospital.asl");
-            }
-            for (final var nurse : config.getNurses().all()) {
-                spawnSingleAgent(rs, nurse.getId(), "nurse.asl");
-            }
-            for (final var doc : config.getDoctors().all()) {
-                spawnSingleAgent(rs, doc.getId(), "doctor.asl");
-            }
-            for (final var pat : config.getPatients().all()) {
-                spawnSingleAgent(rs, pat.name(), "patient.asl");
-            }
-        } catch (final Exception e) {
-            LOGGER.log(Level.SEVERE, "Failed to spawn agents dynamically from configuration", e);
-        }
-    }
-
-    private void spawnSingleAgent(final RuntimeServices rs, final String agentId, final String aslFileName)
-            throws Exception {
-        final String aslPath = ASL_BASE_PATH + aslFileName;
-        rs.createAgent(agentId, aslPath, null, null, null, null, null);
-        rs.startAgent(agentId);
-        LOGGER.info("Spawned agent: " + agentId + " using " + aslPath);
-    }
-
-    // Queries the tuProlog engine for a care plan given patient, pathology, and
-    // risk code.
     public String queryCarePlan(final String patient, final String pathology, final String code) {
-        if (engine == null) {
-            return "no_engine";
-        }
-        try {
-            final String queryStr = "care_plan(" + patient + ", " + pathology + ", " + code + ", Plan).";
-            final SolveInfo info = engine.solve(queryStr);
-            if (info.isSuccess()) {
-                return info.getSolution().toString();
-            }
-        } catch (final Exception e) {
-            LOGGER.log(Level.WARNING, "Error solving care plan query", e);
-        }
-        return "fail";
+        return clinicalEngine == null ? "no_engine" : clinicalEngine.queryCarePlan(patient, pathology, code);
     }
 }

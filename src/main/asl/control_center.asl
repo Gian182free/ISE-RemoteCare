@@ -179,27 +179,41 @@ normalize_risk(red, red).
       .abolish(case(CallId, _, _, _, _));
       .abolish(admitted_to(CallId, _)).
 
+// Hand off red-code patient to a single available doctor assigned to the hospital
 +!handoff_to_doctors(CallId, Patient, Pathology, Hospital)
-   :  .findall(D, hospital_doctor(Hospital, D), Doctors)
-      & not .empty(Doctors)
-   <- !notify_doctors(Doctors, CallId, Patient, Pathology, Hospital).
+   :  .findall(D, hospital_doctor(Hospital, D), [PrimaryDoctor | _])
+      & not busy_doctor(PrimaryDoctor)
+   <- +busy_doctor(PrimaryDoctor);
+      +treating_patient(PrimaryDoctor, CallId, Patient, Hospital);
+      .print("[CC] ", CallId, ": assigning primary doctor ", PrimaryDoctor,
+             " at ", Hospital, " for ", Patient);
+      .send(PrimaryDoctor, achieve, treat_emergency(CallId, Patient, Pathology, Hospital)).
 
+// Fallback if all hospital doctors are currently marked busy
 +!handoff_to_doctors(CallId, Patient, Pathology, Hospital)
-   <- .df_search("doctor", Doctors);
-      !notify_doctors(Doctors, CallId, Patient, Pathology, Hospital).
+   :  .findall(D, hospital_doctor(Hospital, D), [FallbackDoctor | _])
+   <- +treating_patient(FallbackDoctor, CallId, Patient, Hospital);
+      .print("[CC] ", CallId, ": all doctors busy at ", Hospital,
+             "; assigning ", FallbackDoctor, " for ", Patient);
+      .send(FallbackDoctor, achieve, treat_emergency(CallId, Patient, Pathology, Hospital)).
 
-+!notify_doctors([], _, _, _, _).
+// Last-resort fallback via DF if no hospital_doctor/2 belief was registered
++!handoff_to_doctors(CallId, Patient, Pathology, Hospital)
+   :  .df_search("doctor", [Doc | _])
+   <- +treating_patient(Doc, CallId, Patient, Hospital);
+      .send(Doc, achieve, treat_emergency(CallId, Patient, Pathology, Hospital)).
 
-+!notify_doctors([D | T], CallId, Patient, Pathology, Hospital)
-   <- .send(D, achieve, treat_emergency(CallId, Patient, Pathology, Hospital));
-      !notify_doctors(T, CallId, Patient, Pathology, Hospital).
-
-// Post-treatment discharge: return patient home once
+// Post-treatment discharge: release bed, free doctor, and return patient home once
 +treatment_completed(CallId, Patient, Hospital)[source(_)]
    :  not home_return_dispatched(CallId)
       & mission_ref(CallId, Patient, Pos, Amb)
    <- +home_return_dispatched(CallId);
       +returning_patient(Amb, Patient, CallId);
+      if (treating_patient(Doc, CallId, Patient, _)) {
+         -busy_doctor(Doc);
+         -treating_patient(Doc, CallId, Patient, _);
+      };
+      .send(Hospital, tell, patient_discharged(CallId));
       if (hospital_pos(Hospital, HPos)) {
          .print("[CC] ", CallId, ": treatment completed at ", Hospital, "; sending ", Amb, " to return ", Patient, " home to ", Pos);
          .send(Amb, achieve, return_patient_home(Patient, Pos, HPos));
@@ -241,3 +255,55 @@ normalize_risk(red, red).
    <- .abolish(returned_home(Patient, Pos)[source(_)]);
       .abolish(returning_patient(_, Patient, _));
       .print("[CC] ", Patient, " back home at ", Pos).
+
+priority_code(red, 3).
+priority_code(yellow, 2).
+priority_code(green, 1).
+
+// Enqueue yellow and red alerts while preventing duplicate cases for the same patient
++!handle_emergency(Patient, Pos, Pathology, RawRisk)[source(Patient)]
+   :  normalize_risk(RawRisk, NormRisk) & NormRisk \== green
+      & not case(_, Patient, _, _, _)
+      & not queued_call(_, _, _, Patient, _, _, _)
+   <- !next_call_id(N);
+      .concat("call_", N, CallId);
+      priority_code(NormRisk, Prio);
+      +queued_call(N, Prio, CallId, Patient, Pos, Pathology, NormRisk);
+      .print("[CC] Queued ", CallId, " (", NormRisk, ", prio=", Prio, ") for ", Patient);
+      !process_priority_queue.
+
+// Ignore duplicate yellow/red alerts if an active or queued case already exists
++!handle_emergency(Patient, _, _, RawRisk)[source(Patient)]
+   :  normalize_risk(RawRisk, NormRisk) & NormRisk \== green
+      & (case(ActiveCall, Patient, _, _, _) | queued_call(_, _, ActiveCall, Patient, _, _, _))
+   <- .print("[CC] Ignoring duplicate ", NormRisk, " alert from ", Patient, " (active/queued: ", ActiveCall, ")").
+
+// Always dequeue the highest-priority alert first (RED > YELLOW), using FIFO order (lowest Seq) as tie-breaker
+@cc_process_queue[atomic]
++!process_priority_queue
+   :  .findall(q(Prio, Seq, CallId),
+                queued_call(Seq, Prio, CallId, _, _, _, _),
+                Queue)
+      & not .empty(Queue)
+   <- !pick_best_queued(Queue, q(_, _, BestCallId));
+      -queued_call(Seq, Prio, BestCallId, Patient, Pos, Pathology, Risk);
+      +case(BestCallId, Patient, Pos, Pathology, Risk);
+      .print("[CC] Dequeued ", BestCallId, " (", Risk, ", prio=", Prio, ") for ", Patient);
+      if (Risk == red) {
+         !start_red_protocol(BestCallId);
+      } else {
+         !dispatch_nurse(BestCallId);
+      }.
+
++!process_priority_queue.
+
+// Select the queued item with highest priority (Prio) and earliest sequence number (Seq)
++!pick_best_queued([Single], Single).
+
++!pick_best_queued([q(P1, S1, C1) | Tail], Best)
+   <- !pick_best_queued(Tail, q(P2, S2, C2));
+      if (P1 > P2 | (P1 == P2 & S1 < S2)) {
+         Best = q(P1, S1, C1);
+      } else {
+         Best = q(P2, S2, C2);
+      }.

@@ -5,8 +5,8 @@
     { "id": "ambulance_102", "position": { "x": 45, "y": 45 } }
   ],
   "hospitals": [
-    { "id": "hospital_301", "position": { "x": 15, "y": 15 } },
-    { "id": "hospital_302", "position": { "x": 35, "y": 35 } }
+    { "id": "hospital_301", "position": { "x": 15, "y": 15 }, "maxCapacity": 2 },
+    { "id": "hospital_302", "position": { "x": 35, "y": 35 }, "maxCapacity": 1 }
   ],
   "nurses": [
     { "id": "nurse_hub_401", "hospitalId": "hospital_301" },

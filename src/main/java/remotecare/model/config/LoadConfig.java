@@ -145,7 +145,12 @@ public final class LoadConfig {
                     final JsonObject obj = json.getAsJsonObject();
                     final String id = obj.get("id").getAsString();
                     final Position pos = ctx.deserialize(obj.get("position"), Position.class);
-                    return new HospitalInfo(id, pos);
+                    final int maxCap = obj.has("maxCapacity")
+                            ? obj.get("maxCapacity").getAsInt()
+                            : (obj.has("capacity")
+                                    ? obj.get("capacity").getAsInt()
+                                    : HospitalInfo.DEFAULT_MAX_CAPACITY);
+                    return new HospitalInfo(id, pos, maxCap);
                 })
                 .registerTypeAdapter(NurseInfo.class, (JsonDeserializer<NurseInfo>) (json, type, ctx) -> {
                     final JsonObject obj = json.getAsJsonObject();

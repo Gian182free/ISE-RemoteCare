@@ -51,7 +51,7 @@ treatment_extras(green, [nothing_held]).
 
 % Clinical Thresholds (Single Source of Truth)
 
-% Thresholds for the level RED
+% Thresholds for RED level
 threshold(spo2, red, max_exclusive, 90).
 threshold(bp, red, high_inclusive, 180).
 threshold(bp, red, low_inclusive, 80).
@@ -60,7 +60,7 @@ threshold(hr, red, low_inclusive, 45).
 threshold(glucose, red, high_inclusive, 300).
 threshold(glucose, red, low_inclusive, 50).
 
-% Thresholds for the level YELLOW
+% Thresholds for YELLOW level
 threshold(spo2, yellow, max_inclusive, 94).
 threshold(bp, yellow, high_inclusive, 140).
 threshold(bp, yellow, low_inclusive, 90).
@@ -68,6 +68,12 @@ threshold(hr, yellow, high_inclusive, 100).
 threshold(hr, yellow, low_inclusive, 55).
 threshold(glucose, yellow, high_inclusive, 200).
 threshold(glucose, yellow, low_inclusive, 70).
+
+% Warning pathology mild-deviation thresholds
+warning_threshold(bp_high, 132).
+warning_threshold(hr_high, 92).
+warning_threshold(glucose_low, 75).
+warning_threshold(glucose_high, 160).
 
 % Pathologies with explicit severity weight
 critical_pathology(cardiac_arrest).
@@ -101,6 +107,13 @@ critical_vital(HR, BP, SpO2, Glucose) :-
     ; threshold(glucose, red, low_inclusive, GluLow), Glucose < GluLow
     ).
 
+warning_condition(HR, BP, Glucose) :-
+    ( warning_threshold(bp_high, BPHighWarn), BP >= BPHighWarn
+    ; warning_threshold(hr_high, HRHighWarn), HR >= HRHighWarn
+    ; warning_threshold(glucose_low, GluLowWarn), Glucose < GluLowWarn
+    ; warning_threshold(glucose_high, GluHighWarn), Glucose > GluHighWarn
+    ).
+
 evaluate_risk(Pathology, HR, BP, SpO2, Glucose, red) :-
     ( critical_vital(HR, BP, SpO2, Glucose)
     ; critical_pathology(Pathology), abnormal_vital(HR, BP, SpO2, Glucose)
@@ -109,40 +122,29 @@ evaluate_risk(Pathology, HR, BP, SpO2, Glucose, red) :-
 
 evaluate_risk(Pathology, HR, BP, SpO2, Glucose, yellow) :-
     ( abnormal_vital(HR, BP, SpO2, Glucose)
-    ; warning_pathology(Pathology),
-      ( BP >= 132 ; HR >= 92 ; Glucose < 75 ; Glucose > 160 )
+    ; warning_pathology(Pathology), warning_condition(HR, BP, Glucose)
     ),
     !.
 
 evaluate_risk(_, _, _, _, _, green).
 
-% Clinical thresholds for triggering simulated RED/YELLOW events
-red_trigger(hr, 125).
+% Simulation event triggers and physical sensor clamping bounds
+
+red_trigger(hr, 140).
 red_trigger(bp, 185).
 red_trigger(spo2_max, 87).
 
-yellow_trigger(hr, 98).
+yellow_trigger(hr, 100).
 yellow_trigger(bp, 145).
-yellow_trigger(glucose_max, 65).
+yellow_trigger(glucose_max, 68).
 
-% Check whether a vital sign breaches a target threshold
-exceeds_threshold(Value, Target) :-
-   Value >= Target.
-
-below_threshold(Value, Target) :-
-   Value =< Target.
-
-% Clinical thresholds for triggering simulated RED/YELLOW events
-red_trigger(hr, 125).
-red_trigger(bp, 185).
-red_trigger(spo2_max, 87).
-
-yellow_trigger(hr, 98).
-yellow_trigger(bp, 145).
-yellow_trigger(glucose_max, 65).
-
-% Physical sensor bounds for clamping simulated vital signs
 vital_bounds(hr, 55, 180).
 vital_bounds(bp, 90, 210).
 vital_bounds(spo2, 85, 100).
 vital_bounds(glucose, 55, 250).
+
+exceeds_threshold(Value, Target) :-
+    Value >= Target.
+
+below_threshold(Value, Target) :-
+    Value =< Target.

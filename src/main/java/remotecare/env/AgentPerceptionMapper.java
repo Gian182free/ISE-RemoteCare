@@ -49,6 +49,7 @@ final class AgentPerceptionMapper {
             if (hosp.getId().equals(agentName)) {
                 final Position p = hosp.getPosition();
                 percepts.add(lit("at(pos(%d, %d))", p.x(), p.y()));
+                percepts.add(lit("max_capacity(%d)", hosp.getMaxCapacity()));
                 return percepts;
             }
         }
@@ -94,6 +95,8 @@ final class AgentPerceptionMapper {
         for (final HospitalInfo hosp : config.getHospitals().all()) {
             final Position p = hosp.getPosition();
             out.add(lit("hospital_pos(%s, pos(%d, %d))", hosp.getId(), p.x(), p.y()));
+            out.add(lit("hospital_capacity(%s, %d, %d)",
+                    hosp.getId(), hosp.getActiveAdmissions(), hosp.getMaxCapacity()));
         }
         for (final DoctorInfo doc : config.getDoctors().all()) {
             out.add(lit("hospital_doctor(%s, %s)", doc.getHospitalId(), doc.getId()));
