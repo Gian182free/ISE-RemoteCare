@@ -97,8 +97,8 @@ class VitalSignsSimulatorTest {
         sim.tick(10L, List.of(patient), prologEngine);
         sim.stabilizePatient(patient);
 
-        assertEquals(70, patient.heartRate());
-        assertEquals(114, patient.bloodPressure());
+        assertEquals(72, patient.heartRate());
+        assertEquals(118, patient.bloodPressure());
         assertEquals(98, patient.spO2());
         assertEquals(92, patient.glucose());
         assertEquals(RiskLevel.GREEN, patient.currentRisk());

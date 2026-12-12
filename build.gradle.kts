@@ -42,17 +42,31 @@ tasks.test {
     useJUnitPlatform()
 }
 
-file(projectDir).listFiles()
-    ?.filter { it.extension == "mas2j" }
-    ?.forEach { mas2jFile ->
-        val taskName = "run" + mas2jFile.nameWithoutExtension.replaceFirstChar { it.uppercase() } + "Mas"
-        tasks.register<JavaExec>(taskName) {
-            description = "Runs the MAS defined in ${mas2jFile.name} (single JVM, Local infrastructure)."
-            group = "run"
-            classpath = sourceSets.main.get().runtimeClasspath
-            mainClass = "jason.infra.local.RunLocalMAS"
-            args(mas2jFile.path)
-            standardInput = System.`in`
-            javaLauncher = javaToolchains.launcherFor(java.toolchain)
-        }
+val masFiles = file(projectDir).listFiles()?.filter { it.extension == "mas2j" }.orEmpty()
+
+masFiles.forEach { mas2jFile ->
+    val taskName = "run" + mas2jFile.nameWithoutExtension.replaceFirstChar { it.uppercase() } + "Mas"
+    tasks.register<JavaExec>(taskName) {
+        description = "Runs the MAS defined in ${mas2jFile.name} (single JVM, Local infrastructure)."
+        group = "run"
+        classpath = sourceSets.main.get().runtimeClasspath
+        mainClass.set("jason.infra.local.RunLocalMAS")
+        args(mas2jFile.path)
+        standardInput = System.`in`
+        javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
     }
+}
+
+masFiles.firstOrNull()?.let { mas2jFile ->
+    tasks.register<JavaExec>("runRemotecareStress") {
+        description = "Runs the MAS defined in ${mas2jFile.name} with stress configuration."
+        group = "run"
+        classpath = sourceSets.main.get().runtimeClasspath
+        mainClass.set("jason.infra.local.RunLocalMAS")
+        args(mas2jFile.path)
+        systemProperty("remotecare.config", "config/stress_config.json")
+        standardInput = System.`in`
+        javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    }
+}
+

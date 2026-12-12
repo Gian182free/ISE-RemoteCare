@@ -1,0 +1,90 @@
+{
+  "mapSize": 60,
+  "fleet": [
+    { "id": "ambulance_101", "position": { "x": 4, "y": 54 } }
+  ],
+  "hospitals": [
+    { "id": "hospital_301", "position": { "x": 30, "y": 30 }, "maxCapacity": 1 }
+  ],
+  "nurses": [
+    { "id": "nurse_hub_401", "hospitalId": "hospital_301" }
+  ],
+  "doctors": [
+    { "id": "doctor_501", "hospitalId": "hospital_301" },
+    { "id": "doctor_502", "hospitalId": "hospital_301" }
+  ],
+  "patients": [
+    {
+      "id": "patient_201",
+      "pathology": "cardiac_arrest",
+      "hr": 152,
+      "bp": 76,
+      "spO2": 85,
+      "glucose": 108,
+      "position": { "x": 8, "y": 12 }
+    },
+    {
+      "id": "patient_202",
+      "pathology": "stroke",
+      "hr": 146,
+      "bp": 192,
+      "spO2": 88,
+      "glucose": 115,
+      "position": { "x": 52, "y": 14 }
+    },
+    {
+      "id": "patient_203",
+      "pathology": "respiratory_failure",
+      "hr": 144,
+      "bp": 82,
+      "spO2": 84,
+      "glucose": 95,
+      "position": { "x": 16, "y": 48 }
+    },
+    {
+      "id": "patient_204",
+      "pathology": "hypertension",
+      "hr": 98,
+      "bp": 166,
+      "spO2": 95,
+      "glucose": 104,
+      "position": { "x": 46, "y": 45 }
+    },
+    {
+      "id": "patient_205",
+      "pathology": "hypoglycemia",
+      "hr": 95,
+      "bp": 122,
+      "spO2": 97,
+      "glucose": 62,
+      "position": { "x": 22, "y": 8 }
+    },
+    {
+      "id": "patient_206",
+      "pathology": "arrhythmia",
+      "hr": 102,
+      "bp": 144,
+      "spO2": 94,
+      "glucose": 98,
+      "position": { "x": 38, "y": 18 }
+    },
+    {
+      "id": "patient_207",
+      "pathology": "routine_check",
+      "hr": 71,
+      "bp": 116,
+      "spO2": 99,
+      "glucose": 90,
+      "position": { "x": 12, "y": 32 }
+    },
+    {
+      "id": "patient_208",
+      "pathology": "hyperglycemia",
+      "hr": 88,
+      "bp": 135,
+      "spO2": 97,
+      "glucose": 185,
+      "position": { "x": 50, "y": 28 }
+    }
+  ]
+}

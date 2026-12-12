@@ -28,13 +28,16 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Loads the simulation configuration from JSON and initializes the corresponding domain directories.
- * Falls back to an empty default configuration if the resource is missing or invalid.
+ * Loads the simulation configuration from JSON and initializes the
+ * corresponding domain directories.
+ * Supports overriding the classpath resource path via the
+ * {@code remotecare.config} system property.
  */
 public final class LoadConfig {
 
     private static final Logger LOGGER = Logger.getLogger(LoadConfig.class.getName());
-    private static final String RESOURCE_CONFIG_PATH = "config/default_config.json";
+    private static final String DEFAULT_CONFIG_PATH = "config/default_config.json";
+    private static final String CONFIG_PROPERTY = "remotecare.config";
 
     private final int mapSize;
     private final AmbulanceDirectory ambulances;
@@ -46,19 +49,19 @@ public final class LoadConfig {
     /**
      * Initializes the configuration with the specified parameters.
      *
-     * @param mapSize the size of the grid world
+     * @param mapSize    the size of the grid world
      * @param ambulances the directory of ambulances
-     * @param patients the directory of patients
-     * @param hospitals the directory of hospitals
-     * @param nurses the directory of nurses
-     * @param doctors the directory of doctors
+     * @param patients   the directory of patients
+     * @param hospitals  the directory of hospitals
+     * @param nurses     the directory of nurses
+     * @param doctors    the directory of doctors
      */
     public LoadConfig(final int mapSize,
-                      final AmbulanceDirectory ambulances,
-                      final PatientDirectory patients,
-                      final HospitalDirectory hospitals,
-                      final NurseDirectory nurses,
-                      final DoctorDirectory doctors) {
+            final AmbulanceDirectory ambulances,
+            final PatientDirectory patients,
+            final HospitalDirectory hospitals,
+            final NurseDirectory nurses,
+            final DoctorDirectory doctors) {
         this.mapSize = mapSize;
         this.ambulances = ambulances != null ? ambulances : new AmbulanceDirectory();
         this.patients = patients != null ? patients : new PatientDirectory();
@@ -67,15 +70,41 @@ public final class LoadConfig {
         this.doctors = doctors != null ? doctors : new DoctorDirectory();
     }
 
-    public int getMapSize() { return mapSize; }
-    public AmbulanceDirectory getAmbulances() { return ambulances; }
-    public PatientDirectory getPatients() { return patients; }
-    public HospitalDirectory getHospitals() { return hospitals; }
-    public NurseDirectory getNurses() { return nurses; }
-    public DoctorDirectory getDoctors() { return doctors; }
+    public int getMapSize() {
+        return mapSize;
+    }
+
+    public AmbulanceDirectory getAmbulances() {
+        return ambulances;
+    }
+
+    public PatientDirectory getPatients() {
+        return patients;
+    }
+
+    public HospitalDirectory getHospitals() {
+        return hospitals;
+    }
+
+    public NurseDirectory getNurses() {
+        return nurses;
+    }
+
+    public DoctorDirectory getDoctors() {
+        return doctors;
+    }
 
     public static LoadConfig load() {
-        try (final InputStream in = LoadConfig.class.getClassLoader().getResourceAsStream(RESOURCE_CONFIG_PATH)) {
+        final String configuredPath = System.getProperty(CONFIG_PROPERTY, DEFAULT_CONFIG_PATH);
+        return load(configuredPath);
+    }
+
+    public static LoadConfig load(final String resourcePath) {
+        final String targetPath = (resourcePath == null || resourcePath.isBlank())
+                ? DEFAULT_CONFIG_PATH
+                : resourcePath.trim();
+
+        try (final InputStream in = LoadConfig.class.getClassLoader().getResourceAsStream(targetPath)) {
             if (in != null) {
                 try (final InputStreamReader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
                     final Gson gson = buildGson();
@@ -85,35 +114,41 @@ public final class LoadConfig {
 
                     final AmbulanceDirectory ambDir = new AmbulanceDirectory();
                     final List<AmbulanceInfo> fleetList = deserializeList(gson, root, "fleet",
-                            new TypeToken<List<AmbulanceInfo>>() {}.getType());
+                            new TypeToken<List<AmbulanceInfo>>() {
+                            }.getType());
                     fleetList.forEach(ambDir::registerAmbulance);
 
                     final PatientDirectory patDir = new PatientDirectory();
                     final List<PatientInfo> patientList = deserializeList(gson, root, "patients",
-                            new TypeToken<List<PatientInfo>>() {}.getType());
+                            new TypeToken<List<PatientInfo>>() {
+                            }.getType());
                     patientList.forEach(patDir::register);
 
                     final HospitalDirectory hospDir = new HospitalDirectory();
                     final List<HospitalInfo> hospitalList = deserializeList(gson, root, "hospitals",
-                            new TypeToken<List<HospitalInfo>>() {}.getType());
+                            new TypeToken<List<HospitalInfo>>() {
+                            }.getType());
                     hospitalList.forEach(hospDir::register);
 
                     final NurseDirectory nurseDir = new NurseDirectory();
                     final List<NurseInfo> nurseList = deserializeList(gson, root, "nurses",
-                            new TypeToken<List<NurseInfo>>() {}.getType());
+                            new TypeToken<List<NurseInfo>>() {
+                            }.getType());
                     nurseList.forEach(nurseDir::register);
 
                     final DoctorDirectory docDir = new DoctorDirectory();
                     final List<DoctorInfo> doctorList = deserializeList(gson, root, "doctors",
-                            new TypeToken<List<DoctorInfo>>() {}.getType());
+                            new TypeToken<List<DoctorInfo>>() {
+                            }.getType());
                     doctorList.forEach(docDir::register);
 
-                    LOGGER.info("Successfully loaded full scenario configuration from classpath.");
+                    LOGGER.info("Successfully loaded scenario configuration from " + targetPath);
                     return new LoadConfig(mapSize, ambDir, patDir, hospDir, nurseDir, docDir);
                 }
             }
         } catch (final Exception e) {
-            LOGGER.log(Level.WARNING, "Failed to read configuration resource. Falling back to default.", e);
+            LOGGER.log(Level.WARNING, "Failed to read configuration resource '" + targetPath
+                    + "'. Falling back to default.", e);
         }
         return loadDefault();
     }
@@ -125,8 +160,7 @@ public final class LoadConfig {
                 new PatientDirectory(),
                 new HospitalDirectory(),
                 new NurseDirectory(),
-                new DoctorDirectory()
-        );
+                new DoctorDirectory());
     }
 
     private static Gson buildGson() {
@@ -169,7 +203,8 @@ public final class LoadConfig {
                     final String name = obj.get("id").getAsString();
                     final String pathology = obj.get("pathology").getAsString();
                     final int hr = obj.has("heartRate") ? obj.get("heartRate").getAsInt() : obj.get("hr").getAsInt();
-                    final int bp = obj.has("bloodPressure") ? obj.get("bloodPressure").getAsInt() : obj.get("bp").getAsInt();
+                    final int bp = obj.has("bloodPressure") ? obj.get("bloodPressure").getAsInt()
+                            : obj.get("bp").getAsInt();
                     final int spO2 = obj.get("spO2").getAsInt();
                     final int glucose = obj.get("glucose").getAsInt();
                     final Position pos = ctx.deserialize(obj.get("position"), Position.class);
@@ -179,9 +214,9 @@ public final class LoadConfig {
     }
 
     private static <T> List<T> deserializeList(final Gson gson,
-                                               final JsonObject root,
-                                               final String key,
-                                               final Type listType) {
+            final JsonObject root,
+            final String key,
+            final Type listType) {
         final JsonElement el = root.get(key);
         if (el == null || !el.isJsonArray()) {
             return List.of();
