@@ -24,7 +24,9 @@ import java.awt.Stroke;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 // The RemoteCareMap class is responsible for rendering the simulation's grid world, including hospitals, 
 // patients, ambulances, and staff members. It provides a visual representation of the current state of the 
@@ -190,8 +192,14 @@ public final class RemoteCareMap extends JPanel {
             drawHomeMarker(g2, b, p);
         }
 
+        final Map<Position, Integer> psSlotByPos = new HashMap<>();
         for (final PatientInfo p : dir.all()) {
-            drawActivePatient(g2, b, p);
+            final Position current = p.position();
+            final boolean atHospital = !p.isBoarded() && !current.equals(p.homePosition());
+            final int psSlot = atHospital
+                    ? psSlotByPos.merge(current, 1, Integer::sum) - 1
+                    : 0;
+            drawActivePatient(g2, b, p, psSlot);
         }
     }
 
@@ -229,7 +237,7 @@ public final class RemoteCareMap extends JPanel {
         }
     }
 
-    private void drawActivePatient(final Graphics2D g2, final Board b, final PatientInfo p) {
+    private void drawActivePatient(final Graphics2D g2, final Board b, final PatientInfo p, final int psSlot) {
         if (p.isBoarded()) {
             return;
         }
@@ -245,8 +253,8 @@ public final class RemoteCareMap extends JPanel {
 
         if (atHospital) {
             size = 16;
-            cx -= 18;
-            cy += 14;
+            cx -= 22;
+            cy += 16 + psSlot * 40.0;
             labelText = p.name() + " @ PS";
             below = true;
         }

@@ -19,6 +19,10 @@ import remotecare.view.RemoteCareGui;
 
 import java.util.Collection;
 import java.util.Locale;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -37,6 +41,7 @@ public class RemoteCareEnvironment extends Environment {
 
     private final RbacPolicy rbacPolicy = new RbacPolicy();
     private final AgentSpawner agentSpawner = new AgentSpawner();
+    private final AtomicBoolean agentsSpawned = new AtomicBoolean(false);
 
     private PrologClinicalEngine clinicalEngine;
     private RemoteCareGui gui;
@@ -48,10 +53,9 @@ public class RemoteCareEnvironment extends Environment {
     private boolean guiRequested = false;
 
     private Clock clock;
+    private ScheduledExecutorService spawnExecutor;
     private GridWorld gridWorld;
     private AgentPerceptionMapper perceptionMapper;
-    private LoadConfig pendingConfig;
-    private boolean agentsSpawned = false;
     private volatile boolean stopped = false;
 
     @Override
@@ -80,7 +84,6 @@ public class RemoteCareEnvironment extends Environment {
                     evaluatedRisk);
         }
 
-        this.pendingConfig = config;
         this.gridWorld = new GridWorld(config);
         this.perceptionMapper = new AgentPerceptionMapper(config, gridWorld);
 
@@ -93,10 +96,6 @@ public class RemoteCareEnvironment extends Environment {
         this.clock.register(tick -> {
             if (stopped) {
                 return;
-            }
-            if (!agentsSpawned && pendingConfig != null) {
-                agentsSpawned = true;
-                agentSpawner.spawnFromConfig(getEnvironmentInfraTier().getRuntimeServices(), pendingConfig);
             }
             gridWorld.tick(tick);
 
@@ -111,10 +110,36 @@ public class RemoteCareEnvironment extends Environment {
         });
         this.clock.start(periodMs);
 
+        scheduleSpawnOnce(config);
+
         LOGGER.info("RemoteCareEnvironment operational: mode=" + mode
                 + " seed=" + seed
                 + " period=" + periodMs + "ms"
                 + " gui=" + guiRequested);
+    }
+
+    private void scheduleSpawnOnce(final LoadConfig config) {
+        if (config == null || !agentsSpawned.compareAndSet(false, true)) {
+            return;
+        }
+        this.spawnExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            final Thread t = new Thread(r, "remotecare-spawner");
+            t.setDaemon(true);
+            return t;
+        });
+        this.spawnExecutor.schedule(() -> {
+            if (stopped) {
+                return;
+            }
+            final var infra = getEnvironmentInfraTier();
+            final var rs = infra == null ? null : infra.getRuntimeServices();
+            if (rs == null) {
+                LOGGER.warning("[AgentSpawner] RuntimeServices not ready yet");
+                agentsSpawned.set(false);
+                return;
+            }
+            agentSpawner.spawnFromConfig(rs, config);
+        }, 500L, TimeUnit.MILLISECONDS);
     }
 
     private void parseArgs(final String[] args) {
@@ -313,8 +338,11 @@ public class RemoteCareEnvironment extends Environment {
     }
 
     @Override
-    public void stop() {
+        public void stop() {
         stopped = true;
+        if (spawnExecutor != null) {
+            spawnExecutor.shutdownNow();
+        }
         if (clock != null) {
             clock.stop();
         }

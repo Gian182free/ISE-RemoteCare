@@ -42,16 +42,14 @@
       .print("[AMB] ", CallId, " rerouted/assigned to ", Hospital).
 
 +!await_and_deliver(CallId, Patient)
-   :  target_hospital(CallId, Hospital) & .my_name(Me)
-   <- .print("[AMB] ", Me, " transporting ", Patient, " (", CallId, ") to ", Hospital);
-      if (hospital_pos(Hospital, pos(HX, HY))) {
-         move_to(HX, HY);
-         !wait_reach(HX, HY);
-         -+my_pos(HX, HY);
-         dropoff_patient(Patient, HX, HY);
-      } else {
-         .wait(500);
-      };
+   :  target_hospital(CallId, Hospital)
+      & hospital_pos(Hospital, pos(HX, HY))
+      & .my_name(Me)
+   <- .print("[AMB] ", Me, " transporting ", Patient, " (", CallId, ") to ", Hospital, " at pos(", HX, ",", HY, ")");
+      move_to(HX, HY);
+      !wait_reach(HX, HY);
+      -+my_pos(HX, HY);
+      dropoff_patient(Patient, HX, HY);
       .abolish(target_hospital(CallId, Hospital));
       .abolish(active_mission(CallId, Patient, _));
       .print("[AMB] ", Me, " delivered ", Patient, " (", CallId, ") to ", Hospital, "; awaiting discharge or new dispatch");

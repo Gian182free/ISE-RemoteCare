@@ -27,8 +27,8 @@ cnp_seq(0).
 
 +!cnp_announce(CnpId, CallId, Task, Participants)
    <- .print("[CNP] Round ", CnpId, " for ", CallId, " -> ", Participants);
-      .abolish(propose(CnpId, _));
-      .abolish(refuse(CnpId, _));
+      .abolish(propose(CnpId, _)[source(_)]);
+      .abolish(refuse(CnpId, _)[source(_)]);
       .send(Participants, tell, cfp(CnpId, Task));
       ?cnp_deadline(Deadline);
       .wait(Deadline);
@@ -50,5 +50,5 @@ cnp_seq(0).
       }.
 
 +!cnp_cleanup(CnpId)
-   <- .abolish(propose(CnpId, _));
-      .abolish(refuse(CnpId, _)).
+   <- .abolish(refuse(CnpId, _)[source(_)]);
+      .abolish(propose(CnpId, _)[source(_)]).
