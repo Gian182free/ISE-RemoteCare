@@ -77,10 +77,6 @@ public final class RemoteCareGui {
     private record ActorRow(String name, String role, String status, String action) {
     }
 
-    public RemoteCareGui(final LoadConfig config) {
-        this(config, null);
-    }
-
     public RemoteCareGui(final LoadConfig config, final GridWorld gridWorld) {
         this.gridWorld = gridWorld;
         this.map = new RemoteCareMap(config, gridWorld);
@@ -109,35 +105,22 @@ public final class RemoteCareGui {
     }
 
     private void seedInitialActors(final LoadConfig config) {
-        if (config == null) {
-            return;
-        }
         registerActor("control_center", "IDLE", "Monitoring");
-        if (config.getAmbulances() != null) {
-            for (final var amb : config.getAmbulances().getAllAmbulances()) {
-                registerActor(amb.getId(), "IDLE", "At base " + amb.getPosition());
-            }
+        for (final var amb : config.getAmbulances().getAllAmbulances()) {
+            registerActor(amb.getId(), "IDLE", "At base " + amb.getPosition());
         }
-        if (config.getHospitals() != null) {
-            for (final var hosp : config.getHospitals().all()) {
-                registerActor(hosp.getId(), "IDLE", "Awaiting calls");
-            }
+        for (final var hosp : config.getHospitals().all()) {
+            registerActor(hosp.getId(), "IDLE", "Awaiting calls");
         }
-        if (config.getNurses() != null) {
-            for (final var nurse : config.getNurses().all()) {
-                registerActor(nurse.getId(), "IDLE", "Standby");
-            }
+        for (final var nurse : config.getNurses().all()) {
+            registerActor(nurse.getId(), "IDLE", "Standby");
         }
-        if (config.getDoctors() != null) {
-            for (final var doc : config.getDoctors().all()) {
-                registerActor(doc.getId(), "IDLE", "On duty");
-            }
+        for (final var doc : config.getDoctors().all()) {
+            registerActor(doc.getId(), "IDLE", "On duty");
         }
-        if (config.getPatients() != null) {
-            for (final var pat : config.getPatients().all()) {
-                final String risk = pat.currentRisk() != null ? pat.currentRisk().name() : "GREEN";
-                registerActor(pat.name(), risk, pat.pathology());
-            }
+        for (final var pat : config.getPatients().all()) {
+            final String risk = pat.currentRisk() != null ? pat.currentRisk().name() : "GREEN";
+            registerActor(pat.name(), risk, pat.pathology());
         }
         rebuildTableModel();
     }
@@ -203,7 +186,7 @@ public final class RemoteCareGui {
     }
 
     private Color rowColorForAgent(final String agentName) {
-        if (agentName == null || gridWorld == null || gridWorld.getPatientDirectory() == null) {
+        if (agentName == null) {
             return null;
         }
         return gridWorld.getPatientDirectory().find(agentName)
@@ -247,9 +230,6 @@ public final class RemoteCareGui {
     }
 
     private void syncLiveWorldStates() {
-        if (gridWorld == null) {
-            return;
-        }
         for (final var amb : gridWorld.getAllAmbulances()) {
             final ActorRow prev = actorRows.get(amb.getId());
             final String prevStatus = prev != null ? prev.status() : "ACTIVE";
@@ -262,21 +242,19 @@ public final class RemoteCareGui {
                     prevStatus,
                     detail));
         }
-        if (gridWorld.getPatientDirectory() != null) {
-            for (final var pat : gridWorld.getPatientDirectory().all()) {
-                final String risk = pat.currentRisk() != null ? pat.currentRisk().name() : "GREEN";
-                final String status = pat.isBoarded()
-                        ? "BOARDED (" + pat.boardedByAmbulance() + ")"
-                        : risk;
-                final String vitals = String.format("HR=%d BP=%d SpO2=%d Glu=%d",
-                        pat.heartRate(), pat.bloodPressure(), pat.spO2(), pat.glucose());
-                final String action = pat.pathology() + " [" + vitals + "] @ " + pat.position();
-                actorRows.put(pat.name(), new ActorRow(
-                        pat.name(),
-                        Role.PATIENT.name(),
-                        status,
-                        action));
-            }
+        for (final var pat : gridWorld.getPatientDirectory().all()) {
+            final String risk = pat.currentRisk() != null ? pat.currentRisk().name() : "GREEN";
+            final String status = pat.isBoarded()
+                    ? "BOARDED (" + pat.boardedByAmbulance() + ")"
+                    : risk;
+            final String vitals = String.format("HR=%d BP=%d SpO2=%d Glu=%d",
+                    pat.heartRate(), pat.bloodPressure(), pat.spO2(), pat.glucose());
+            final String action = pat.pathology() + " [" + vitals + "] @ " + pat.position();
+            actorRows.put(pat.name(), new ActorRow(
+                    pat.name(),
+                    Role.PATIENT.name(),
+                    status,
+                    action));
         }
         rebuildTableModel();
     }

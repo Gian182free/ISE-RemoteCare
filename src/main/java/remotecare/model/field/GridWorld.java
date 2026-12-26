@@ -35,10 +35,6 @@ public final class GridWorld {
         return mapSize;
     }
 
-    public AmbulanceDirectory getAmbulanceDirectory() {
-        return ambulanceDirectory;
-    }
-
     public PatientDirectory getPatientDirectory() {
         return patientDirectory;
     }

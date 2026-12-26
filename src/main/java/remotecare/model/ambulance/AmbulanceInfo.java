@@ -31,14 +31,6 @@ public final class AmbulanceInfo {
         return id;
     }
 
-    public synchronized int getX() {
-        return position.x();
-    }
-
-    public synchronized int getY() {
-        return position.y();
-    }
-
     public synchronized Position getPosition() {
         return position;
     }
@@ -46,7 +38,6 @@ public final class AmbulanceInfo {
     public synchronized void updatePosition(final Position newPosition) {
         this.position = newPosition;
     }
-
 
     public synchronized Position getDestination() {
         return destination;

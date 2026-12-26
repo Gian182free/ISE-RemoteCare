@@ -5,12 +5,16 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Manages the simulation time and pulse ticks, notifying registered components 
  * and listeners at each time step update within the RemoteCare system.
  */
 public class Clock {
+    private static final Logger LOGGER = Logger.getLogger(Clock.class.getName());
+
     private long currentTick = 0;
     private final List<TickListener> listeners = new ArrayList<>();
     private boolean running = false;
@@ -57,20 +61,19 @@ public class Clock {
 
     public synchronized void pulse() {
         currentTick++;
-        for (TickListener listener : listeners) {
-            listener.onTick(currentTick);
+        // Iterate over a copy so a listener can (un)register without breaking the loop
+        for (final TickListener listener : new ArrayList<>(listeners)) {
+            try {
+                listener.onTick(currentTick);
+            } catch (final RuntimeException e) {
+                // A failing listener must never stop the clock: scheduleAtFixedRate silently
+                // cancels all later executions as soon as the task throws.
+                LOGGER.log(Level.SEVERE, "Tick listener failed at tick " + currentTick, e);
+            }
         }
     }
 
     public synchronized long getCurrentTick() {
         return currentTick;
-    }
-
-    public synchronized boolean isRunning() {
-        return running;
-    }
-
-    public synchronized void setRunning(boolean running) {
-        this.running = running;
     }
 }

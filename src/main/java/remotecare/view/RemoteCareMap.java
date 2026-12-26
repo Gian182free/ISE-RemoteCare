@@ -28,13 +28,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-// The RemoteCareMap class is responsible for rendering the simulation's grid world, including hospitals, 
-// patients, ambulances, and staff members. It provides a visual representation of the current state of the 
-// simulation based on the provided configuration and grid world data.
+/**
+ * Renders the simulation grid world: hospitals (with their staff), patients and ambulances.
+ */
 public final class RemoteCareMap extends JPanel {
 
-    // ---- Layout
-    // -----------------------------------------------------------------------------
     private static final int MIN_SIDE = 940;
     private static final int PREFERRED_SIDE = 940;
     private static final int PADDING = 28;
@@ -42,8 +40,6 @@ public final class RemoteCareMap extends JPanel {
     private static final double HOSPITAL = 30;
     private static final double MIN_CELL_FOR_MINOR_GRID = 10;
 
-    // ---- Palette
-    // ----------------------------------------------------------------------------
     private static final Color BACKGROUND = new Color(241, 245, 249);
     private static final Color BOARD_BORDER = new Color(203, 213, 225);
     private static final Color GRID_MINOR = new Color(241, 245, 249);
@@ -57,8 +53,6 @@ public final class RemoteCareMap extends JPanel {
     private static final Color LABEL_BG = new Color(255, 255, 255, 225);
     private static final Color CARD_BORDER = new Color(226, 232, 240);
 
-    // ---- Fonts
-    // ------------------------------------------------------------------------------
     private static final Font FONT_GLYPH = new Font("Segoe UI", Font.BOLD, 12);
     private static final Font FONT_LABEL = new Font("Segoe UI", Font.BOLD, 11);
     private static final Font FONT_STAFF = new Font("Segoe UI", Font.PLAIN, 11);
@@ -71,10 +65,6 @@ public final class RemoteCareMap extends JPanel {
         this.gridWorld = gridWorld;
         setOpaque(true);
         setBackground(BACKGROUND);
-    }
-
-    public RemoteCareMap(final LoadConfig config) {
-        this(config, null);
     }
 
     @Override
@@ -112,8 +102,6 @@ public final class RemoteCareMap extends JPanel {
         }
     }
 
-    // ---- Board
-    // ------------------------------------------------------------------------------
 
     private void drawBoard(final Graphics2D g2, final Board b) {
         for (int i = 7; i >= 1; i--) {
@@ -150,8 +138,6 @@ public final class RemoteCareMap extends JPanel {
         g2.draw(boardShape);
     }
 
-    // ---- Entities
-    // ---------------------------------------------------------------------------
 
     private void drawHospitals(final Graphics2D g2, final Board b) {
         for (final HospitalInfo hospital : config.getHospitals().all()) {
@@ -180,11 +166,8 @@ public final class RemoteCareMap extends JPanel {
     }
 
     private void drawPatients(final Graphics2D g2, final Board b) {
-        final PatientDirectory dir = gridWorld != null
-                ? gridWorld.getPatientDirectory()
-                : config.getPatients();
-
-        if (dir == null || dir.all().isEmpty()) {
+        final PatientDirectory dir = gridWorld.getPatientDirectory();
+        if (dir.all().isEmpty()) {
             return;
         }
 
@@ -268,13 +251,8 @@ public final class RemoteCareMap extends JPanel {
     }
     
     private void drawAmbulances(final Graphics2D g2, final Board b) {
-        final List<AmbulanceInfo> ambulances = gridWorld != null
-                ? gridWorld.getAllAmbulances()
-                : List.copyOf(config.getAmbulances().getAllAmbulances());
-
-        final PatientDirectory patients = gridWorld != null
-                ? gridWorld.getPatientDirectory()
-                : config.getPatients();
+        final List<AmbulanceInfo> ambulances = gridWorld.getAllAmbulances();
+        final PatientDirectory patients = gridWorld.getPatientDirectory();
 
         for (final AmbulanceInfo ambulance : ambulances) {
             final Position pos = ambulance.getPosition();
@@ -352,8 +330,6 @@ public final class RemoteCareMap extends JPanel {
         g2.drawString(text, (float) (x + 6), (float) (y + fm.getAscent() + 1));
     }
 
-    // ---- Drawing helpers
-    // --------------------------------------------------------------------
 
     private void drawMarker(final Graphics2D g2, final double cx, final double cy, final double size,
             final Color color, final String glyph, final boolean square) {

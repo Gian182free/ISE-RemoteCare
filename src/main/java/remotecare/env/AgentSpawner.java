@@ -8,7 +8,7 @@ import java.util.logging.Logger;
 import java.util.HashSet;
 import java.util.Set;
 
-// Helper class to spawn agents dynamically based on the simulation configuration.
+/** Spawns the simulation agents dynamically, based on the loaded configuration. */
 final class AgentSpawner {
 
     private static final Logger LOGGER = Logger.getLogger(AgentSpawner.class.getName());

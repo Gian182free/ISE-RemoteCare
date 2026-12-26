@@ -22,7 +22,6 @@ class HospitalCapacityTest {
         assertFalse(config.getHospitals().all().isEmpty(), "Expected at least one hospital in config");
 
         config.getHospitals().all().forEach(hospital ->
-                // Adjust getter names if HospitalInfo uses different accessors
                 assertTrue(hospital.getMaxCapacity() > 0,
                         "Expected positive capacity for " + hospital.getId()));
     }

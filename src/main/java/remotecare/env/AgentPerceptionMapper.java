@@ -8,7 +8,6 @@ import remotecare.model.doctor.DoctorInfo;
 import remotecare.model.field.GridWorld;
 import remotecare.model.general.Position;
 import remotecare.model.hospital.HospitalInfo;
-import remotecare.model.nurse.NurseInfo;
 import remotecare.model.patient.PatientInfo;
 
 import java.util.ArrayList;
@@ -27,7 +26,7 @@ final class AgentPerceptionMapper {
     }
 
     List<Literal> perceptsFor(final String agentName) {
-        if (config == null || gridWorld == null || agentName == null) {
+        if (agentName == null) {
             return List.of();
         }
 
@@ -54,29 +53,13 @@ final class AgentPerceptionMapper {
             }
         }
 
-        for (final NurseInfo nurse : config.getNurses().all()) {
-            if (nurse.getId().equals(agentName)) {
-                percepts.add(lit("assigned_hospital(%s)", nurse.getHospitalId()));
-                return percepts;
-            }
-        }
-
-        for (final DoctorInfo doc : config.getDoctors().all()) {
-            if (doc.getId().equals(agentName)) {
-                percepts.add(lit("assigned_hospital(%s)", doc.getHospitalId()));
-                return percepts;
-            }
-        }
-
         for (final PatientInfo pat : gridWorld.getPatientDirectory().all()) {
             if (pat.name().equals(agentName)) {
                 final Position p = pat.position();
                 final String riskAtom = pat.currentRisk() != null
-                        ? normalizeUrgency(pat.currentRisk().name())
+                        ? pat.currentRisk().atom()
                         : "green";
-                final String pathology = (pat.pathology() != null && !pat.pathology().isBlank())
-                        ? pat.pathology()
-                        : defaultPathology(riskAtom);
+                final String pathology = PrologClinicalEngine.normalizeAtom(pat.pathology(), "unknown");
                 percepts.add(lit("active"));
                 percepts.add(lit("at(pos(%d, %d))", p.x(), p.y()));
                 percepts.add(lit("my_condition(%s, %s)", pathology, riskAtom));
@@ -95,31 +78,10 @@ final class AgentPerceptionMapper {
         for (final HospitalInfo hosp : config.getHospitals().all()) {
             final Position p = hosp.getPosition();
             out.add(lit("hospital_pos(%s, pos(%d, %d))", hosp.getId(), p.x(), p.y()));
-            out.add(lit("hospital_capacity(%s, %d, %d)",
-                    hosp.getId(), hosp.getActiveAdmissions(), hosp.getMaxCapacity()));
         }
         for (final DoctorInfo doc : config.getDoctors().all()) {
             out.add(lit("hospital_doctor(%s, %s)", doc.getHospitalId(), doc.getId()));
         }
-    }
-
-    private static String normalizeUrgency(final String urgency) {
-        if (urgency == null || urgency.isBlank()) {
-            return "green";
-        }
-        return switch (urgency.trim().toUpperCase(Locale.ROOT)) {
-            case "RED", "CRITICAL", "HIGH" -> "red";
-            case "YELLOW", "MEDIUM", "MODERATE" -> "yellow";
-            default -> "green";
-        };
-    }
-
-    private static String defaultPathology(final String riskAtom) {
-        return switch (riskAtom) {
-            case "red" -> "cardiac_arrest";
-            case "yellow" -> "hypertension";
-            default -> "routine_check";
-        };
     }
 
     private static Literal lit(final String format, final Object... args) {

@@ -15,7 +15,12 @@ import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-// Helper class to manage the tuProlog engine for clinical reasoning, including risk evaluation and care plan queries.
+/**
+ * Wraps the tuProlog engine used for clinical reasoning (risk evaluation and care plan queries).
+ *
+ * The engine is shared between the clock thread and the agent threads, so every call to
+ * {@code solve} is serialized by synchronizing on the engine instance.
+ */
 final class PrologClinicalEngine {
 
     private static final Logger LOGGER = Logger.getLogger(PrologClinicalEngine.class.getName());
@@ -52,15 +57,17 @@ final class PrologClinicalEngine {
                 new Var("Risk"));
 
         try {
-            final SolveInfo info = engine.solve(goal);
-            if (info.isSuccess()) {
-                final Term riskTerm = info.getVarValue("Risk");
-                if (riskTerm != null) {
-                    return switch (riskTerm.toString().trim().toLowerCase(Locale.ROOT)) {
-                        case "red" -> RiskLevel.RED;
-                        case "yellow" -> RiskLevel.YELLOW;
-                        default -> RiskLevel.GREEN;
-                    };
+            synchronized (engine) {
+                final SolveInfo info = engine.solve(goal);
+                if (info.isSuccess()) {
+                    final Term riskTerm = info.getVarValue("Risk");
+                    if (riskTerm != null) {
+                        return switch (riskTerm.toString().trim().toLowerCase(Locale.ROOT)) {
+                            case "red" -> RiskLevel.RED;
+                            case "yellow" -> RiskLevel.YELLOW;
+                            default -> RiskLevel.GREEN;
+                        };
+                    }
                 }
             }
         } catch (final Exception e) {
@@ -79,9 +86,11 @@ final class PrologClinicalEngine {
             final String pathAtom = normalizeAtom(pathology, "unknown");
             final String codeAtom = normalizeAtom(riskCode, "red");
             final String queryStr = "care_plan(" + pAtom + ", " + pathAtom + ", " + codeAtom + ", Plan).";
-            final SolveInfo info = engine.solve(queryStr);
-            if (info.isSuccess()) {
-                return info.getSolution().toString();
+            synchronized (engine) {
+                final SolveInfo info = engine.solve(queryStr);
+                if (info.isSuccess()) {
+                    return info.getSolution().toString();
+                }
             }
         } catch (final Exception e) {
             LOGGER.log(Level.WARNING, "Error solving care plan query", e);
@@ -103,7 +112,9 @@ final class PrologClinicalEngine {
 
     private void loadTheoryIfPresent(final File file, final String label) throws Exception {
         if (file.exists()) {
-            engine.addTheory(new Theory(new FileInputStream(file)));
+            try (FileInputStream in = new FileInputStream(file)) {
+                engine.addTheory(new Theory(in));
+            }
             LOGGER.info("Loaded " + label + " successfully.");
         } else {
             LOGGER.warning("Could not find " + label + " at: " + file.getAbsolutePath());

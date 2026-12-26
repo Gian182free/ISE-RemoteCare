@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-// Represents a directory of doctors, providing methods to register, find, and retrieve doctors by hospital or as a collection.
+/** Directory of doctors: register, find, and retrieve them by hospital or as a whole. */
 public final class DoctorDirectory {
 
     private final Map<String, DoctorInfo> doctors = new ConcurrentHashMap<>();

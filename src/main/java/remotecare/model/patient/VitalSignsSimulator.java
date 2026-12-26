@@ -5,9 +5,10 @@ import alice.tuprolog.Prolog;
 import alice.tuprolog.SolveInfo;
 import remotecare.env.RemoteCareEnvironment;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -24,9 +25,10 @@ public final class VitalSignsSimulator {
 
     private static final int DEFAULT_STEP_TICKS = 10;
     private static final int STABILIZATION_COOLDOWN_TICKS = 100;
-    private static final int YELLOW_EVENT_CHANCE_PERCENT = 4;
-    private static final int RED_EVENT_CHANCE_PERCENT = 1;
+    // Every step rolls a number in [0, EVENT_ROLL_BOUND): 1/200 = 0.5% RED event, 8/200 = 4% YELLOW event
     private static final int EVENT_ROLL_BOUND = 200;
+    private static final int RED_EVENT_ROLLS = 1;
+    private static final int YELLOW_EVENT_ROLLS = 8;
     private static final int DRIFT_PULL_DEADBAND = 6;
 
     // Default steady baseline for patients after stabilization
@@ -34,10 +36,11 @@ public final class VitalSignsSimulator {
 
     private final Random rng;
     private final int stepTicks;
-    private final Map<String, Baseline> baselines = new HashMap<>();
-    private final Map<String, Long> cooldownUntilTick = new HashMap<>();
+    private final Map<String, Baseline> baselines = new ConcurrentHashMap<>();
+    private final Map<String, Long> cooldownUntilTick = new ConcurrentHashMap<>();
+    private final Map<String, int[]> boundsCache = new ConcurrentHashMap<>();
 
-    private long latestTick = 0L;
+    private volatile long latestTick = 0L;
 
     public VitalSignsSimulator(final long seed) {
         this(seed, DEFAULT_STEP_TICKS);
@@ -48,13 +51,11 @@ public final class VitalSignsSimulator {
         this.stepTicks = Math.max(1, stepTicks);
     }
 
-    // Register patient with a steady recovery baseline while keeping initial config
-    // vitals
+    /** Registers the patient with a steady recovery baseline, keeping the vitals from the configuration. */
     public void registerPatient(final PatientInfo patient) {
-        if (patient == null || baselines.containsKey(patient.name())) {
-            return;
+        if (patient != null) {
+            baselines.putIfAbsent(patient.name(), STEADY_BASELINE);
         }
-        baselines.put(patient.name(), STEADY_BASELINE);
     }
 
     public void stabilizePatient(final PatientInfo patient) {
@@ -69,8 +70,12 @@ public final class VitalSignsSimulator {
         }
     }
 
-    // Tick the simulation forward, updating patient vitals and risk levels based on
-    // drift, events, and Prolog evaluation.
+    /**
+     * Advances the simulation, updating patient vitals and risk levels based on drift, random
+     * events and the Prolog risk evaluation.
+     *
+     * @return true if at least one patient changed
+     */
     public boolean tick(final long currentTick, final Iterable<PatientInfo> patients, final Prolog prologEngine) {
         if (currentTick > 0L) {
             latestTick = currentTick;
@@ -96,7 +101,7 @@ public final class VitalSignsSimulator {
             String eventTag = null;
             if (!inCooldown) {
                 final int roll = rng.nextInt(EVENT_ROLL_BOUND);
-                if (roll < RED_EVENT_CHANCE_PERCENT) {
+                if (roll < RED_EVENT_ROLLS) {
                     eventTag = "RED_EVENT";
                     final int tHr = queryInt(prologEngine, "red_trigger(hr, V).", 125);
                     final int tBp = queryInt(prologEngine, "red_trigger(bp, V).", 185);
@@ -108,7 +113,7 @@ public final class VitalSignsSimulator {
                         spo2 = Math.min(spo2, tSpo2 - rng.nextInt(2));
                         hr = Math.max(hr, tHr + rng.nextInt(6));
                     }
-                } else if (roll < RED_EVENT_CHANCE_PERCENT + (YELLOW_EVENT_CHANCE_PERCENT * 2)) {
+                } else if (roll < RED_EVENT_ROLLS + YELLOW_EVENT_ROLLS) {
                     eventTag = "YELLOW_EVENT";
                     final int tHr = queryInt(prologEngine, "yellow_trigger(hr, V).", 98);
                     final int tBp = queryInt(prologEngine, "yellow_trigger(bp, V).", 145);
@@ -161,9 +166,11 @@ public final class VitalSignsSimulator {
 
     private int clampToProlog(final Prolog engine, final String metric, final int value,
             final int defaultMin, final int defaultMax) {
-        final int min = queryInt(engine, "vital_bounds(" + metric + ", V, _).", defaultMin);
-        final int max = queryInt(engine, "vital_bounds(" + metric + ", _, V).", defaultMax);
-        return Math.max(min, Math.min(max, value));
+        // The bounds are static Prolog facts: query them once per metric instead of at every step
+        final int[] bounds = boundsCache.computeIfAbsent(metric, m -> new int[] {
+                queryInt(engine, "vital_bounds(" + m + ", V, _).", defaultMin),
+                queryInt(engine, "vital_bounds(" + m + ", _, V).", defaultMax)});
+        return Math.max(bounds[0], Math.min(bounds[1], value));
     }
 
     private int queryInt(final Prolog engine, final String goal, final int fallback) {
@@ -171,12 +178,14 @@ public final class VitalSignsSimulator {
             return fallback;
         }
         try {
-            final SolveInfo info = engine.solve(goal);
-            if (info.isSuccess() && info.getVarValue("V") instanceof Number num) {
-                return num.intValue();
+            synchronized (engine) {
+                final SolveInfo info = engine.solve(goal);
+                if (info.isSuccess() && info.getVarValue("V") instanceof Number num) {
+                    return num.intValue();
+                }
             }
-        } catch (Exception ignored) {
-            // Fall back to default when Prolog engine or fact is unavailable
+        } catch (final Exception e) {
+            LOGGER.log(Level.FINE, "Prolog query failed, using fallback value: " + goal, e);
         }
         return fallback;
     }

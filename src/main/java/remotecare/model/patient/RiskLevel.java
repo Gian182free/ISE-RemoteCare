@@ -1,36 +1,18 @@
 package remotecare.model.patient;
 
+import java.util.Locale;
+
 /**
- * Enumeration representing the clinical risk tiers for patient triage and
- * emergency routing,
- * providing conversion utilities for tuProlog integration.
+ * Clinical risk tiers used for patient triage and emergency routing.
  */
 public enum RiskLevel {
 
-    GREEN(1),
-    YELLOW(2),
-    RED(3);
+    GREEN,
+    YELLOW,
+    RED;
 
-    private final int risk;
-
-    RiskLevel(final int risk) {
-        this.risk = risk;
-    }
-
-    public int risk() {
-        return this.risk;
-    }
-
-    public static RiskLevel fromAtom(final String atom) {
-        return switch (atom.toLowerCase()) {
-            case "green" -> GREEN;
-            case "yellow" -> YELLOW;
-            case "red" -> RED;
-            default -> throw new IllegalArgumentException("Unknown risk atom: " + atom);
-        };
-    }
-
+    /** Lowercase atom used in percepts and Prolog facts: {@code green}, {@code yellow} or {@code red}. */
     public String atom() {
-        return this.name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 }

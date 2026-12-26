@@ -10,6 +10,8 @@ import remotecare.model.patient.RiskLevel;
 import remotecare.model.patient.VitalSignsSimulator;
 
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,16 +20,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VitalSignsSimulatorTest {
 
+    private static final Path DOMAIN_THEORY = Path.of("src/main/prolog/remotecare_domain.pl");
+
     private Prolog prologEngine;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         prologEngine = new Prolog();
-        try (InputStream stream = getClass().getResourceAsStream("/remotecare_domain.pl")) {
-            if (stream != null) {
-                prologEngine.addTheory(new Theory(stream));
-            }
-        } catch (Exception ignored) {
+        // No silent fallback: if the theory cannot be loaded the tests must fail,
+        // otherwise they would only exercise the default values hard-coded in the simulator.
+        try (InputStream stream = Files.newInputStream(DOMAIN_THEORY)) {
+            prologEngine.addTheory(new Theory(stream));
         }
     }
 

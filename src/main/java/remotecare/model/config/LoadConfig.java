@@ -145,10 +145,13 @@ public final class LoadConfig {
                     LOGGER.info("Successfully loaded scenario configuration from " + targetPath);
                     return new LoadConfig(mapSize, ambDir, patDir, hospDir, nurseDir, docDir);
                 }
+            } else {
+                LOGGER.severe("Configuration resource '" + targetPath
+                        + "' not found on the classpath: using an EMPTY scenario.");
             }
         } catch (final Exception e) {
-            LOGGER.log(Level.WARNING, "Failed to read configuration resource '" + targetPath
-                    + "'. Falling back to default.", e);
+            LOGGER.log(Level.SEVERE, "Failed to read configuration resource '" + targetPath
+                    + "': using an EMPTY scenario.", e);
         }
         return loadDefault();
     }

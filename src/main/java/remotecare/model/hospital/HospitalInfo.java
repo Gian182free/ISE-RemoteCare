@@ -13,7 +13,6 @@ public final class HospitalInfo {
     private final String id;
     private final Position position;
     private final int maxCapacity;
-    private int activeAdmissions;
 
     public HospitalInfo(final String id, final Position position) {
         this(id, position, DEFAULT_MAX_CAPACITY);
@@ -26,7 +25,6 @@ public final class HospitalInfo {
         this.id = id;
         this.position = position;
         this.maxCapacity = maxCapacity;
-        this.activeAdmissions = 0;
     }
 
     public String getId() {
@@ -39,35 +37,5 @@ public final class HospitalInfo {
 
     public int getMaxCapacity() {
         return maxCapacity;
-    }
-
-    public synchronized int getActiveAdmissions() {
-        return activeAdmissions;
-    }
-
-    public synchronized int getAvailableBeds() {
-        return Math.max(0, maxCapacity - activeAdmissions);
-    }
-
-    public synchronized boolean hasAvailableCapacity() {
-        return activeAdmissions < maxCapacity;
-    }
-
-    public synchronized boolean tryAdmit() {
-        if (activeAdmissions >= maxCapacity) {
-            return false;
-        }
-        activeAdmissions++;
-        return true;
-    }
-
-    public synchronized void incrementAdmissions() {
-        tryAdmit();
-    }
-
-    public synchronized void decrementAdmissions() {
-        if (this.activeAdmissions > 0) {
-            this.activeAdmissions--;
-        }
     }
 }
