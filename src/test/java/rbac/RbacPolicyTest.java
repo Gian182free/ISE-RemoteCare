@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// Unit tests for the RbacPolicy class, verifying role resolution, action permissions, and data access scopes.
+/** Unit tests for {@link RbacPolicy}: role resolution, action permissions and data access scopes. */
 class RbacPolicyTest {
 
     private RbacPolicy policy;
@@ -103,14 +103,5 @@ class RbacPolicyTest {
 
         assertFalse(policy.canAccessData("mystery_agent", "vitals"));
         assertFalse(policy.canAccessData("doctor_501", null));
-    }
-
-    public static void main(final String[] args) {
-        final RbacPolicyTest test = new RbacPolicyTest();
-        test.setUp();
-        test.resolvesRolesFromAgentNames();
-        test.allowsAndDeniesActionsByRole();
-        test.checksDataAccessScopesByRole();
-        System.out.println("All RBAC policy checks passed.");
     }
 }

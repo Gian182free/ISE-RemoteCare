@@ -142,9 +142,3 @@ vital_bounds(hr, 55, 180).
 vital_bounds(bp, 90, 210).
 vital_bounds(spo2, 85, 100).
 vital_bounds(glucose, 55, 250).
-
-exceeds_threshold(Value, Target) :-
-    Value >= Target.
-
-below_threshold(Value, Target) :-
-    Value =< Target.

@@ -2,8 +2,7 @@ package remotecare.rbac;
 
 import java.util.Locale;
 
-// Enum representing the roles of agents in the RemoteCare simulation,
-//  with utility methods for role identification based on agent names.
+/** Roles of the agents in the RemoteCare simulation, resolved from the agent name. */
 public enum Role {
     AMBULANCE,
     DOCTOR,

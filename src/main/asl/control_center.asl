@@ -2,13 +2,10 @@
 // yellow tele-check routing, red ambulance + hospital CNP dispatch,
 // doctor handoff, and sequential home-return drain after red emergencies.
 
-{ include("include/kb_bootstrap.asl") }
-{ include("include/cnp_initiator.asl") }
+{ include("src/main/asl/include/cnp_initiator.asl") }
 
 call_counter(0).
 cnp_deadline(1500).
-
-!load_medical_kb.
 
 @cc_next_id[atomic]
 +!next_call_id(Id)
@@ -16,12 +13,9 @@ cnp_deadline(1500).
    <- -+call_counter(N + 1);
       Id = N + 1.
 
-// Normalize risk level atoms coming from Java RiskLevel enum or Prolog rules
-normalize_risk('GREEN', green).
+// Accepted risk atoms (the environment already sends them in lowercase)
 normalize_risk(green, green).
-normalize_risk('YELLOW', yellow).
 normalize_risk(yellow, yellow).
-normalize_risk('RED', red).
 normalize_risk(red, red).
 
 priority_code(red, 3).
@@ -339,12 +333,9 @@ has_unassigned_red :-
    <- !init_docs_load(Docs);
       !assign_least_loaded_doc(CallId, Patient, Pathology, Hospital, Docs).
 
-// Last-resort fallback via DF if no hospital_doctor/2 belief was registered
-+!handoff_to_doctors(CallId, Patient, Pathology, Hospital)
-   :  .df_search("doctor", [Doc | _])
-   <- !bump_doc_load(Doc);
-      +treating_patient(Doc, CallId, Patient, Hospital);
-      .send(Doc, achieve, treat_emergency(CallId, Patient, Pathology, Hospital)).
+// No doctor is configured for this hospital
++!handoff_to_doctors(CallId, Patient, _, Hospital)
+   <- .print("[CC] ", CallId, ": no doctor available at ", Hospital, " for ", Patient).
 
 +!assign_least_loaded_doc(CallId, Patient, Pathology, Hospital, _)
    :  .findall(load(N, D),
@@ -425,10 +416,10 @@ has_unassigned_red :-
       .print("[CC] ", Patient, ": sending ", Amb, " from ", Hospital, " (", HPos, ") to home ", Pos);
       .send(Amb, achieve, return_patient_home(Patient, Pos, HPos)).
 
+// Hospital position unknown: release the ambulance instead of guessing a destination
 +!send_home_return(Patient, Pos, Hospital, Amb)
-   <- +returning_patient(Amb, Patient);
-      .print("[CC] ", Patient, ": sending ", Amb, " from ", Hospital, " to home ", Pos);
-      .send(Amb, achieve, return_patient_home(Patient, Pos, pos(15, 15))).
+   <- -busy_amb(Amb);
+      .print("[CC] ERROR: unknown position of ", Hospital, ", cannot send ", Amb, " home with ", Patient).
 
 +pickup_failed(CallId)[source(Amb)]
    :  dispatched(CallId, Amb)
@@ -451,13 +442,6 @@ has_unassigned_red :-
    <- .abolish(returned_home(Patient, Pos)[source(Amb)]);
       .abolish(returning_patient(Amb, Patient));
       -busy_amb(Amb);
-      .print("[CC] ", Patient, " back home at ", Pos);
-      !retry_unassigned_red_calls;
-      !process_priority_queue.
-
-+returned_home(Patient, Pos)[source(_)]
-   <- .abolish(returned_home(Patient, Pos)[source(_)]);
-      .abolish(returning_patient(_, Patient));
       .print("[CC] ", Patient, " back home at ", Pos);
       !retry_unassigned_red_calls;
       !process_priority_queue.

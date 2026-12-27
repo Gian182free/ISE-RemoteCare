@@ -5,8 +5,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-// RBAC (Role-Based Access Control) policy class that defines allowed actions and
-// data scopes for each role in the RemoteCare simulation.
+/**
+ * Role-based access control policy: defines the environment actions and the data scopes
+ * each role is allowed to use in the RemoteCare simulation.
+ */
 public final class RbacPolicy {
 
     private static final Map<Role, Set<String>> ALLOWED_ACTIONS = new EnumMap<>(Role.class);
@@ -25,7 +27,8 @@ public final class RbacPolicy {
                 "discharge_patient"));
         ALLOWED_ACTIONS.put(Role.NURSE, Set.of(
                 "telecheck",
-                "update_triage_status"));
+                "update_triage_status",
+                "stabilize_patient"));
         ALLOWED_ACTIONS.put(Role.CONTROL_CENTER, Set.of(
                 "dispatch_ambulance",
                 "assign_nurse",
@@ -37,10 +40,6 @@ public final class RbacPolicy {
                 "admit_patient",
                 "discharge_patient"));
         ALLOWED_ACTIONS.put(Role.UNKNOWN, Set.of());
-        ALLOWED_ACTIONS.put(Role.NURSE, Set.of(
-                "telecheck",
-                "update_triage_status",
-                "stabilize_patient"));
 
         ALLOWED_DATA_SCOPES.put(Role.AMBULANCE, Set.of("transport_position", "emergency_code"));
         ALLOWED_DATA_SCOPES.put(Role.DOCTOR, Set.of("vitals", "medical_history", "therapy", "drug_interactions"));
